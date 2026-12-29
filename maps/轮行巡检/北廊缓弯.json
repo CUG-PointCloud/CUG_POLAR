@@ -1,0 +1,42 @@
+{
+  "map": "Go2W-r2-20261229-9ba2297893e9",
+  "frame": "map",
+  "units": "m, deg",
+  "purpose": "inspection-sites-only",
+  "review": "offline-preview",
+  "margin": 0.45,
+  "closed": false,
+  "projected": true,
+  "sites": [
+    {
+      "x": -36.575,
+      "y": -14.475,
+      "yaw": 64.54,
+      "name": "西廊起点"
+    },
+    {
+      "x": -34.075,
+      "y": -9.225,
+      "yaw": 64.54,
+      "name": "西廊巡检 1"
+    },
+    {
+      "x": -31.575,
+      "y": -3.975,
+      "yaw": 64.54,
+      "name": "西廊巡检 2"
+    },
+    {
+      "x": -29.075,
+      "y": 1.275,
+      "yaw": 64.54,
+      "name": "西廊巡检 3"
+    },
+    {
+      "x": -19.225,
+      "y": 6.075,
+      "yaw": -17,
+      "name": "北廊终点"
+    }
+  ]
+}

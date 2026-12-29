@@ -1,0 +1,83 @@
+{
+  "date": "2026-12-29",
+  "type": "targeted manual ground repair from user annotations",
+  "pre_repair_backup": "D:\\Go2W_LVIO_Project\\navigation_maps_20261229\\reports\\pre_ground_repair_20261229",
+  "method": {
+    "closing_radius_px": 70,
+    "closing_radius_m": 3.5,
+    "closing_kernel": "ellipse 141x141",
+    "roi": "union of annotated circle disks (interior+stroke) dilated 5x5 (2 px)",
+    "rule": "closed Free inside ROI -> Free; all pixels inside annotated disks -> Free; nothing outside ROI changed"
+  },
+  "orig_counts": {
+    "0": 48913,
+    "205": 1903559,
+    "254": 217122
+  },
+  "repaired_counts": {
+    "0": 47917,
+    "205": 1890701,
+    "254": 230976
+  },
+  "delta_free_pixels": 13854,
+  "changed_from_occupied_to_free": 996,
+  "changed_from_unknown_to_free": 12858,
+  "per_region": {
+    "top": {
+      "mask_pixels": 2239,
+      "old_labels": {
+        "0": 152,
+        "205": 248,
+        "254": 1839
+      },
+      "became_free": {
+        "0": 152,
+        "205": 248
+      },
+      "remaining_nonfree_inside": 0
+    },
+    "right": {
+      "mask_pixels": 13679,
+      "old_labels": {
+        "0": 656,
+        "205": 4880,
+        "254": 8143
+      },
+      "became_free": {
+        "0": 656,
+        "205": 4880
+      },
+      "remaining_nonfree_inside": 0
+    },
+    "bottom": {
+      "mask_pixels": 14040,
+      "old_labels": {
+        "0": 0,
+        "205": 7203,
+        "254": 6837
+      },
+      "became_free": {
+        "0": 0,
+        "205": 7203
+      },
+      "remaining_nonfree_inside": 0
+    }
+  },
+  "area_changes_m2": {
+    "free_added": 34.635,
+    "occupied_removed": 2.49,
+    "unknown_filled": 32.145
+  },
+  "free_after": {
+    "cells": 230976,
+    "area_m2": 577.44,
+    "components_4conn": 767,
+    "largest_component_cells": 225595,
+    "largest_component_area_m2": 563.9875000000001,
+    "largest_fraction": 0.9767032072596287,
+    "max_inscribed_radius_m": 3.636744260787964,
+    "cells_clearance_ge_0p25m": 177424,
+    "cells_clearance_ge_0p30m": 168576,
+    "area_clearance_ge_0p30m_m2": 421.44
+  }
+}

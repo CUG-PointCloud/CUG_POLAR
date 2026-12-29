@@ -1,0 +1,82 @@
+{
+  "package": "Go2W_navigation_maps_r2",
+  "version": "r2-ground-repaired-20261229",
+  "created_date": "2026-12-29",
+  "purpose": "portable prior maps for robot-dog navigation platform import",
+  "coordinate_system": {
+    "source": "input Merged clouds.pcd coordinates, no transform applied",
+    "x": "right in top view",
+    "y": "up in top view",
+    "z": "up",
+    "frame_id_policy": "not embedded; use a fixed frame consistent with robot localization/TF map"
+  },
+  "input": {
+    "name": "Merged clouds.pcd",
+    "points": 32643821,
+    "bytes": 295713941,
+    "sha256": "5703a6d0edeb09a312ba4f019f415b22747dd2f77f0af0eeb5e41f5977e38502"
+  },
+  "maps": {
+    "2d": {
+      "format": "Nav2/ROS1 map_server trinary PGM+YAML",
+      "yaml": "2d/map.yaml",
+      "image": "2d/map.pgm",
+      "resolution_m": 0.05,
+      "width": 1407,
+      "height": 1542,
+      "origin_xyz_m": [
+        -48.3,
+        -64.45,
+        0.0
+      ],
+      "pixel_values": {
+        "occupied": 0,
+        "unknown": 205,
+        "free": 254
+      },
+      "occupied_thresh": 0.65,
+      "free_thresh": 0.196,
+      "counts": {
+        "free": 230976,
+        "occupied": 47917,
+        "unknown": 1890701
+      },
+      "ground_repair_included": true
+    },
+    "3d": {
+      "format": "OctoMap binary tree .bt",
+      "file": "3d/map.bt",
+      "source_final_name": "prior_map_3d_with_free_ground.bt",
+      "resolution_m": 0.05,
+      "occupied_voxel_cells": 557705,
+      "free_voxel_cells": 345493,
+      "occupied_volume_m3": 69.713125,
+      "free_volume_m3": 43.186625,
+      "semantics": "obstacles/walls at >=0.15m above local ground are occupied; observed near-ground voxels are free; repaired annotated ground voxels removed from occupied",
+      "ground_repair_included": true
+    }
+  },
+  "included_scope": "minimal primary deployment maps only; no pre-repair backups and no optional layers",
+  "files": {
+    "2d/map.yaml": {
+      "bytes": 133,
+      "sha256": "99048189e4c3351a8a61ab5b080982a3cc51921fc9db5ba9d0bafea39817299a"
+    },
+    "2d/map.pgm": {
+      "bytes": 2169707,
+      "sha256": "9ba2297893e9b5a941a161911787fd1b66b22bde1351908282a41cb0b879fa80"
+    },
+    "3d/map.bt": {
+      "bytes": 662505,
+      "sha256": "2766ebfd24fb6b3f3b2fcf81e684c0cdee968d95bc73c80a3e0f7da821367a98"
+    },
+    "READ_ME_FIRST.md": {
+      "bytes": 3482,
+      "sha256": "ed0008bd437ee4b383d44c24ed3d291942fb0d61daf0332a23d3706543b00709"
+    },
+    "metadata/ground_repair_summary.json": {
+      "bytes": 2139,
+      "sha256": "c782d7f90ec48bb98885fc597418e011fff172b12ab4ed4faae53032024998f7"
+    }
+  }
+}

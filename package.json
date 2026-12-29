@@ -1,0 +1,40 @@
+{
+  "name": "go2w-survey",
+  "version": "0.1.0",
+  "publisher": "go2w",
+  "displayName": "Go2-W · 测绘工作台",
+  "description": "Go2-W 测绘、传感器体检与路径预览 | Lichtblick",
+  "main": "dist/extension.js",
+  "private": true,
+  "scripts": {
+    "build": "node build.mjs",
+    "check": "tsc --noEmit",
+    "test": "node --import tsx --test tests/*.test.ts src/data/*.test.ts src/scene/*.test.ts",
+    "dev": "node build.mjs --watch",
+    "format": "prettier --write src tests build.mjs",
+    "test:browser": "node tests/browser.cjs"
+  },
+  "dependencies": {
+    "@foxglove/cdr": "3.5.1",
+    "@mcap/core": "2.4.0",
+    "fflate": "^0.8.2",
+    "js-yaml": "^4.1.0",
+    "lucide-react": "^0.545.0",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "three": "^0.180.0",
+    "ws": "^8.23.4"
+  },
+  "devDependencies": {
+    "@lichtblick/suite": "1.32.1",
+    "@types/js-yaml": "^4.0.9",
+    "@types/node": "^24.0.0",
+    "@types/react": "^18.3.0",
+    "@types/react-dom": "^18.3.0",
+    "@types/three": "^0.180.0",
+    "esbuild": "^0.25.0",
+    "prettier": "3.6.2",
+    "tsx": "^4.20.0",
+    "typescript": "~5.9.3"
+  }
+}

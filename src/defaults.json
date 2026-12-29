@@ -1,0 +1,40 @@
+{
+  "lidar": {
+    "ip": "192.168.123.20",
+    "port": 2368,
+    "hz": 10,
+    "echo": "strongest",
+    "clock": "Host",
+    "time": "relative",
+    "min": 0.5,
+    "max": 80
+  },
+  "camera": {
+    "hz": 200,
+    "g": 8,
+    "dps": 1000,
+    "sync": true,
+    "enable_imu": false,
+    "domain": "system",
+    "rgb": "1280x720",
+    "depth": "848x480",
+    "fps": 30,
+    "exposure": "auto",
+    "align": true
+  },
+  "body": {
+    "nic": "eth0",
+    "domain": 0,
+    "channel": "rt/lf/lowstate",
+    "observe": false,
+    "vx": 0.4,
+    "wz": 0.5,
+    "timeout": 0.5
+  },
+  "tf": {
+    "base_lidar": [0, 0, 0, 0, 0, 0, 0],
+    "base_camera": [0, 0, 0, 0, 0, 0, 0],
+    "lidar_imu": [0, 0, 0, 0, 0, 0, 0],
+    "verified": false
+  }
+}
