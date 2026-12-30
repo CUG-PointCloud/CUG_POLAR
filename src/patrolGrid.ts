@@ -25,6 +25,7 @@ export type GridSpec = {
   grid: Uint8Array
   heightMap?: Uint8Array
   hasProjection?: boolean
+  priorPoints?: Float32Array
 }
 
 export type MapBounds = {
@@ -105,6 +106,7 @@ export class Prior {
   readonly sn: number
   readonly hasProjection: boolean
   readonly projected: boolean
+  readonly priorPoints?: Float32Array
   readonly size: number
   readonly grid: Uint8Array
   readonly heightMap: Uint8Array
@@ -155,6 +157,7 @@ export class Prior {
         this.heightMap = new Uint8Array(this.size)
         this.hasProjection = false
       }
+      this.priorPoints = spec.priorPoints
       this.projected = false
     }
 
@@ -437,7 +440,7 @@ export function parseRoute(data: any, map?: Prior): Route {
     data.sites.length > 32 ||
     typeof data.closed !== 'boolean' ||
     !Number.isFinite(data.margin) ||
-    data.margin < 0.3 ||
+    data.margin < 0.18 ||
     data.margin > 0.8
   )
     throw Error('地图版本或路线参数不匹配')

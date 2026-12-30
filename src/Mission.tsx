@@ -26,6 +26,8 @@ import {
   Disc,
   Box,
   Layers,
+  Gamepad2,
+  Power,
 } from 'lucide-react'
 import { defaultLayers, fmt, download, imus, locs, planners, type Config, type Plan } from './core'
 import {
@@ -45,7 +47,7 @@ import { alignSensorCloud, shiftCloudToOrigin } from './data/odom'
 import { CameraFeed, Imu, Toggle } from './Instruments'
 import { Stage } from './Stage'
 import { ExploreMapCanvas, useExploreStream } from './ExplorePreview'
-import { useHumbleJob } from './HumbleLaunch'
+import { usePlan, PlanControls, mappers, planners as missionPlanners } from './MissionPlan'
 import type { Link } from './link'
 import type { Feed } from './Live'
 import type { Message } from './Archive'
@@ -62,8 +64,10 @@ function LiveMission({
   expand,
   full,
   halt,
-  taskMode,
-  onTaskModeChange,
+  teleopOpen,
+  onToggleTeleop,
+  sensorOpen,
+  onToggleSensor,
 }: {
   cfg: Config
   feed: Feed
@@ -79,10 +83,34 @@ function LiveMission({
   onRequestUnlock?: () => void
   onLockMotion?: () => void
   halt: boolean
-  taskMode: 'explore' | 'prior'
-  onTaskModeChange: (m: 'explore' | 'prior') => void
+  teleopOpen?: boolean
+  onToggleTeleop?: () => void
+  sensorOpen?: boolean
+  onToggleSensor?: () => void
 }) {
-  const { job, error: jobError, busy: jobBusy, ready, runAction } = useHumbleJob(feed)
+  const { job, error: jobError, busy: jobBusy, ready, runAction, selection, independent, octo, description, blocked } = usePlan()
+  const taskMode = independent ? 'mapping' : selection.planner === 'prior' ? 'prior' : 'explore'
+  const mapperLabel = mappers[selection.mapper]
+  const [savingMap, setSavingMap] = useState(false)
+  const [savedMap, setSavedMap] = useState('')
+  const [actionError, setActionError] = useState('')
+  const mapping = !!job?.running && job.kind === 'mapping'
+  const canStart = ready && !!job && !job.running && !jobBusy && !blocked && !halt
+  const freshCloud = (feed.reg.length > 0 && feed.fresh('reg', 3500)) || (feed.map3d.length > 0 && feed.fresh('map3d', 3500))
+  async function saveMap() {
+    if (!mapping || savingMap || !ready) return
+    setSavingMap(true)
+    setActionError('')
+    try {
+      const result = await feed.api('/api/save_map', { name: selection.mapper + '_' + Date.now() })
+      setSavedMap(result.lastMap)
+      msg(result.message || '已保存地图')
+    } catch (e) {
+      setActionError(e instanceof Error ? e.message : String(e))
+    } finally {
+      setSavingMap(false)
+    }
+  }
   const exploring = !!(job?.running && job.kind === 'explore')
   const priorRunning = !!(job?.running && job.kind === 'start')
   const { frame, stale, noData, delayed, matchedCloud } = useExploreStream(exploring, job?.preview)
@@ -163,6 +191,7 @@ function LiveMission({
       msg('目标航向须在 -180° 至 180° 之间')
       return
     }
+    if (enableMotion && (halt || feed.robotStatus?.estop || !window.confirm(`向实机发送导航目标 (${target?.join(', ')}) m？请确认场地安全且可随时急停。`))) return
     setBusyNav(true)
     try {
       await runAction(action, {
@@ -199,10 +228,22 @@ function LiveMission({
   async function sendTask(action: 'explore' | 'start' | 'stop' | 'test') {
     if (!ready || jobBusy) return
     try {
-      await runAction(action, action === 'start' ? { pose: priorPose.map(Number) } : undefined)
-      if (action === 'explore') msg('已开始建图（自动拉起FAST-LIO2、已启用雷达滤波与 Nav2）')
-      else if (action === 'start') msg('已启动先验地图重定位')
-      else if (action === 'test') msg('已发起环境自检')
+      const launching = action === 'explore' || action === 'start'
+      if (launching && (!canStart || (!independent && !job?.verified))) return
+      setActionError('')
+      if (launching) {
+        const response = await runAction('mission', { selection, pose: action === 'start' ? priorPose.map(Number) : undefined })
+        if (response?.running) {
+          feed.resetTrails()
+          feed.reg = new Float32Array()
+          clearGoal()
+          setSavedMap('')
+          msg(`已提交任务 · ${mapperLabel} · ${missionPlanners[selection.planner]}`)
+        }
+        return
+      }
+      await runAction(action)
+      if (action === 'test') msg('已发起环境自检')
       else msg('已停止当前任务')
     } catch (e) {
       msg(e instanceof Error ? e.message : String(e))
@@ -229,6 +270,8 @@ function LiveMission({
     ? '未连接'
     : halt
       ? '急停锁定'
+      : mapping ? freshCloud ? '建图中' : '等待点云'
+      : job?.kind === 'patrol' ? '巡检中'
       : exploring
         ? frame?.quality && !frame.quality.ok ? '建图暂停' : delayed ? '等待数据' : '建图中'
         : priorRunning
@@ -259,20 +302,7 @@ function LiveMission({
     <div className={'mission liveMission ' + (full ? 'full' : '')}>
       <div className="missionStageWrap">
         <div className="panel missionTopBar">
-          <div className="miniSeg" role="tablist" aria-label="作业模式">
-            <button
-              className={taskMode === 'explore' ? 'active' : ''}
-              onClick={() => onTaskModeChange('explore')}
-            >
-              未知环境建图与导航
-            </button>
-            <button
-              className={taskMode === 'prior' ? 'active' : ''}
-              onClick={() => onTaskModeChange('prior')}
-            >
-              先验地图重定位
-            </button>
-          </div>
+          <PlanControls compact />
           {taskMode === 'explore' && (
             <div className="miniSeg" role="tablist" aria-label="视图切换">
               <button
@@ -320,7 +350,7 @@ function LiveMission({
                       ? '请先点击顶栏右上角「连接机器狗」，连上后即可直接开始建图。'
                       : job?.running && job.kind === 'start'
                         ? '当前正在运行先验地图重定位，停止后可切换至未知环境建图。'
-                        : '点击下方按钮直接开始建图，自动拉起FAST-LIO2、已启用雷达滤波与 Nav2 路径规划。'}
+                        : blocked || `使用 ${mapperLabel} 建图并运行 Nav2 MPPI。开始建图不会下发运动目标。`}
                   </p>
                   {ready && !job?.running && (
                     <div className="row" style={{ gap: 10, justifyContent: 'center', flexWrap: 'wrap' }}>
@@ -331,7 +361,7 @@ function LiveMission({
                       ) : job.verified ? (
                         <button
                           className="primary"
-                          disabled={jobBusy || halt}
+                          disabled={!canStart}
                           onClick={() => void sendTask('explore')}
                         >
                           <Play size={15} /> {jobBusy ? '正在启动…' : '开始建图'}
@@ -358,7 +388,7 @@ function LiveMission({
               title={locked ? 'FAST-LIO2 配准点云与轨迹' : taskMode === 'prior' ? '先验地图重定位' : hasWorldCloud ? '实时 3D 建图与轨迹' : 'XT-16 局部点云'}
               subtitle={
                 locked ? (hasWorldCloud ? '已匹配扫描 · 最近 90 帧' : '等待已匹配的配准点云') : hasWorldCloud
-                  ? `${feed.map3dSource === 'octomap' ? 'OctoMap 3D' : 'FAST-LIO 累积点云'} · 对齐原点`
+                  ? `${feed.map3dSource === 'octomap' ? 'OctoMap 3D' : mapperLabel + ' 累积点云'} · 对齐原点`
                   : 'base_footprint · 已对齐机身'
               }
               expand={expand}
@@ -452,19 +482,73 @@ function LiveMission({
               <i />
               {badgeText}
             </span>
+            {onToggleSensor && (
+              <button
+                className={'subtle teleopBtn ' + (sensorOpen ? 'active' : '')}
+                aria-pressed={sensorOpen}
+                aria-label="传感器启停"
+                title="打开传感器启停控制面板"
+                onClick={onToggleSensor}
+              >
+                <Power size={13} /> 传感器
+              </button>
+            )}
+            {onToggleTeleop && (
+              <button
+                className={'subtle teleopBtn ' + (teleopOpen ? 'active' : '')}
+                aria-pressed={teleopOpen}
+                title="打开手动控制（WASD / 方向键 / 电子摇杆）"
+                onClick={onToggleTeleop}
+              >
+                <Gamepad2 size={14} /> 手动控制
+              </button>
+            )}
             <button
               className="icon subtle"
               title="刷新机载状态"
               aria-label="刷新机载状态"
               disabled={!ready || jobBusy}
-              onClick={() => void runAction('status')}
+              onClick={() => { void runAction('status').catch(() => {}); void feed.refreshAlgorithms() }}
             >
               <RefreshCw size={15} />
             </button>
           </div>
 
           <div className="jobBody">
-            {taskMode === 'explore' ? (
+            {blocked && ready && <div className="note resultBad">{blocked}</div>}
+            {!job?.running && job?.phase && /中止|失败|退出/.test(job.phase) && <div className="note resultBad">{job.phase}</div>}
+            {job?.running && job.kind === 'patrol' ? <div className="note">地图巡检正在运行，请在「地图巡检」中管理任务。</div> :
+            job?.running && job.kind === 'test' ? <div className="missionSection">
+              <div className="note">{job.phase}</div>
+              <button disabled={jobBusy} onClick={() => void sendTask('stop')}>停止自检</button>
+            </div> : independent ? (
+              <div className="missionSection">
+                <strong>{mapperLabel}</strong>
+                <p>{description}</p>
+                {mapping ? (
+                  <button className="danger big" disabled={jobBusy || savingMap} onClick={() => void sendTask('stop')}>
+                    <Square size={15}/> 停止建图
+                  </button>
+                ) : (
+                  <button className="primary big" disabled={!canStart} onClick={() => void sendTask('explore')}>
+                    <Play size={15}/> {jobBusy ? '正在启动…' : '开始建图'}
+                  </button>
+                )}
+                <div className="metrics compactMetrics">
+                  <div>配准点数<b>{mapping && freshCloud ? Math.floor(feed.reg.length/3).toLocaleString() : '—'}</b></div>
+                  <div>地图点数<b>{mapping && freshCloud ? Math.floor(feed.map3d.length/3).toLocaleString() : '—'}</b></div>
+                  <div>轨迹长度<b>{mapping && feed.ekfOdom ? feed.ekfDist.toFixed(1) + ' m' : '—'}</b></div>
+                </div>
+                <div className="note">{!ready ? '请先连接机器狗。' : mapping ?
+                  (freshCloud ? job?.phase : '等待配准点云，请检查数据订阅与机载节点。') :
+                  selection.mapper === 'lio_sam' ? '先启动 XT-16、主 IMU 和轮腿里程计。LIO-SAM 仅支持独立建图。' :
+                  '启动时保持静止，检查 XT-16 和主 IMU。停止前请先保存地图。'}</div>
+                <button disabled={!mapping || savingMap || jobBusy || !freshCloud || (octo && !feed.robotStatus?.procs?.octomap)}
+                  onClick={() => void saveMap()}><Download size={15}/>{savingMap ? '正在保存…' : octo ? '保存 OctoMap · BT' : '保存点云 · PCD'}</button>
+                {savedMap && <div className="note resultOk wrapPath">{savedMap}</div>}
+                {(jobError || actionError) && <div role="alert" className="note resultBad">{actionError || jobError}</div>}
+              </div>
+            ) : taskMode === 'explore' ? (
               <>
                 <div className="missionSection">
                   {job?.running ? (
@@ -479,7 +563,7 @@ function LiveMission({
                   ) : (
                     <button
                       className="primary big"
-                      disabled={!ready || !job?.verified || jobBusy || halt}
+                      disabled={!canStart || !job?.verified}
                       onClick={() => void sendTask('explore')}
                     >
                       <Play size={15} />
@@ -697,6 +781,11 @@ function LiveMission({
                     {jobError}
                   </div>
                 )}
+                {job?.priorSource && (
+                  <div className="note" style={{overflowWrap:'anywhere'}}>
+                    先验地图 · {job.priorSource.name}　地面 Z {job.priorSource.floor} m
+                  </div>
+                )}
                 {job && job.blockers.length > 0 && (
                   <div className="note resultBad">
                     <b>启动前需确认 {job.blockers.length} 项：</b>
@@ -737,7 +826,7 @@ function LiveMission({
                   <div className="row" style={{ gap: 8 }}>
                     <button
                       className="primary grow"
-                      disabled={!ready || !job?.verified || !!job?.blockers.length || !priorInputOk || jobBusy || halt}
+                      disabled={!canStart || !job?.verified || !!job?.blockers.length || !priorInputOk}
                       onClick={() => void sendTask('start')}
                     >
                       <Play size={15} /> 启动先验图定位
@@ -805,8 +894,10 @@ export function Mission({
   onRequestUnlock,
   onLockMotion,
   halt = false,
-  taskMode = 'explore',
-  onTaskModeChange,
+  teleopOpen,
+  onToggleTeleop,
+  sensorOpen,
+  onToggleSensor,
 }: {
   plan: Plan
   version: string
@@ -832,8 +923,10 @@ export function Mission({
   onRequestUnlock?: () => void
   onLockMotion?: () => void
   halt?: boolean
-  taskMode?: 'explore' | 'prior'
-  onTaskModeChange?: (m: 'explore' | 'prior') => void
+  teleopOpen?: boolean
+  onToggleTeleop?: () => void
+  sensorOpen?: boolean
+  onToggleSensor?: () => void
 }) {
   if (feed) {
     return (
@@ -852,8 +945,10 @@ export function Mission({
         onRequestUnlock={onRequestUnlock ?? (() => {})}
         onLockMotion={onLockMotion ?? (() => {})}
         halt={halt}
-        taskMode={taskMode}
-        onTaskModeChange={onTaskModeChange ?? (() => {})}
+        teleopOpen={teleopOpen}
+        onToggleTeleop={onToggleTeleop}
+        sensorOpen={sensorOpen}
+        onToggleSensor={onToggleSensor}
       />
     )
   }
@@ -1022,7 +1117,26 @@ export function Mission({
           <div className="panelTitle">
             <Route />
             <h2>任务控制</h2>
-            <button className="push subtle" disabled={active} onClick={back}>
+            {onToggleSensor && (
+              <button
+                className={'push subtle teleopBtn ' + (sensorOpen ? 'active' : '')}
+                aria-pressed={sensorOpen}
+                aria-label="传感器启停"
+                onClick={onToggleSensor}
+              >
+                <Power size={13} /> 传感器
+              </button>
+            )}
+            {onToggleTeleop && (
+              <button
+                className={(onToggleSensor ? 'subtle' : 'push subtle') + ' teleopBtn ' + (teleopOpen ? 'active' : '')}
+                aria-pressed={teleopOpen}
+                onClick={onToggleTeleop}
+              >
+                <Gamepad2 size={14} /> 手动控制
+              </button>
+            )}
+            <button className={onToggleTeleop || onToggleSensor ? 'subtle' : 'push subtle'} disabled={active} onClick={back}>
               <ArrowLeft /> 方案
             </button>
           </div>

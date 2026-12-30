@@ -251,6 +251,7 @@ procs = {
     "orbbec_camera_node": alive("orbbec_camera_n"),
     "wheel_odom": alive("wheel_odom_cov.py") or alive("go2w_wheel_odom.py"),
     "fastlio": alive("fastlio_mapping"),
+    "lio_sam": alive("lio_sam_mapOptimization"),
     "ekf": alive("ekf_node"),
     "octomap": alive("octomap_server_node"),
     "planner": alive("jie_path_node"),
@@ -259,6 +260,16 @@ procs = {
     "cmd_vel_bridge": alive("cmd_vel_bridge.py"),
     "obstacle_avoider": alive("obstacle_avoider"),
 }
+
+# 读取自带避障雷达最近一次开关/探测状态
+utlidar_file = "/tmp/go2w_lichtblick_utlidar.json"
+if os.path.exists(utlidar_file):
+    try:
+        u_data = json.load(open(utlidar_file, "r", encoding="utf-8"))
+        if isinstance(u_data, dict) and isinstance(u_data.get("active"), bool):
+            procs["utlidar_active"] = u_data["active"]
+    except Exception:
+        pass
 
 # 若进程已经不在，回正显示模式
 if not (procs["fastlio"] or procs["octomap"] or procs["planner"]):
@@ -278,6 +289,7 @@ for p in sorted(glob.glob("/home/unitree/3d_nav_ws/maps/*.bt") + glob.glob("/hom
 out = {
     "ok": ok_str == "true",
     "message": msg,
+    "error": "" if ok_str == "true" else msg,
     "procs": procs,
     "mode": state.get("mode", "idle"),
     "enableMotion": bool(state.get("enableMotion", False)),
@@ -337,6 +349,27 @@ stop_all_internal() {
 cmd="${1:-status}"
 shift || true
 
+# Keep the task manager's mapper and planner under a single owner.
+case "$cmd:${1:-}" in
+  start_algo:fast_lio|start_algo:fastlio_*|start_algo:lio_sam|start_algo:go2w_unknown_explore|stop_algo:fast_lio|stop_algo:fastlio_*|stop_algo:lio_sam|stop_algo:go2w_unknown_explore|start_stack:*|stop_stack:*)
+    if [[ -f "$HOME/go2w_humble/runtime_v1/manager.py" ]] && ! (
+      cd "$HOME/go2w_humble/runtime_v1"
+      python3 -B -c 'import manager,sys; sys.exit(int(bool(manager.job())))'
+    ); then
+      emit_status false "已有机载任务或无法确认状态，请从作业主台管理当前任务"
+      exit 0
+    fi
+    ;;
+esac
+case "$cmd:${1:-}" in
+  start_algo:fast_lio|start_algo:fastlio_*|start_algo:go2w_unknown_explore)
+    if proc_alive '[f]astlio_mapping|[f]astlio_(live|go2w|r1)[.]launch|[l]io_sam_mapOptimization|[o]ctomap_server_node'; then
+      emit_status false "定位或建图模块仍在运行，请先从原入口停止"
+      exit 0
+    fi
+    ;;
+esac
+
 case "$cmd" in
   status)
     emit_status true ""
@@ -345,6 +378,339 @@ case "$cmd" in
   start_wheel_odom)
     start_wheel_odom
     emit_status true "轮腿式里程计已就绪"
+    ;;
+
+  sensor)
+    target="${1:-}"
+    action="${2:-}"
+    case "$target" in
+      xt16|camera|unitree_slam|wheel_odom|utlidar) ;;
+      *) emit_status false "不支持的传感器标识: $target"; exit 0 ;;
+    esac
+    case "$action" in
+      start|stop|restart) ;;
+      *) emit_status false "不支持的传感器动作: $action"; exit 0 ;;
+    esac
+
+    # 自带避障雷达开关：直接向官方 /utlidar/switch (std_msgs/String) 下发 ON / OFF，并采样 /utlidar/cloud 核验帧数
+    switch_utlidar() {
+      local desired="$1"
+      (
+        load_base_env
+        python3 - "$desired" <<'PY'
+import json, sys, time, rclpy
+from rclpy.qos import QoSProfile, ReliabilityPolicy, HistoryPolicy, qos_profile_sensor_data
+from std_msgs.msg import String
+from sensor_msgs.msg import PointCloud2
+
+desired = sys.argv[1].upper()
+rclpy.init()
+node = rclpy.create_node("go2w_lb_utlidar_switch", enable_rosout=False, start_parameter_services=False)
+qos = QoSProfile(depth=10, history=HistoryPolicy.KEEP_LAST, reliability=ReliabilityPolicy.RELIABLE)
+pub = node.create_publisher(String, "/utlidar/switch", qos)
+
+frames = {"n": 0}
+def on_cloud(_m):
+    frames["n"] += 1
+
+node.create_subscription(PointCloud2, "/utlidar/cloud", on_cloud, qos_profile_sensor_data)
+
+msg = String(data=desired)
+t0 = time.monotonic()
+sent = 0
+while time.monotonic() - t0 < 0.7:
+    pub.publish(msg)
+    sent += 1
+    rclpy.spin_once(node, timeout_sec=0.05)
+    time.sleep(0.08)
+
+subs = pub.get_subscription_count()
+if desired == "OFF":
+    t_wait = time.monotonic()
+    while time.monotonic() - t_wait < 0.8:
+        rclpy.spin_once(node, timeout_sec=0.05)
+    frames["n"] = 0
+    t_chk = time.monotonic()
+    while time.monotonic() - t_chk < 1.2:
+        rclpy.spin_once(node, timeout_sec=0.05)
+    active = frames["n"] > 0
+else:
+    frames["n"] = 0
+    t_chk = time.monotonic()
+    while time.monotonic() - t_chk < 2.0:
+        rclpy.spin_once(node, timeout_sec=0.05)
+    active = (frames["n"] > 0) or (subs > 0)
+
+out = {"active": bool(active), "cmd": desired, "frames": int(frames["n"]), "subs": int(subs), "ts": time.time()}
+with open("/tmp/go2w_lichtblick_utlidar.json", "w", encoding="utf-8") as f:
+    json.dump(out, f, ensure_ascii=False)
+print(json.dumps(out, ensure_ascii=False))
+node.destroy_node()
+rclpy.shutdown()
+PY
+      ) 2>/dev/null | tail -n 1
+    }
+
+    # 作业保护：建图/规划/避障运行中禁止关闭或重启核心传感器
+    if [[ "$action" == "stop" || "$action" == "restart" ]]; then
+      if [[ "$target" == "xt16" || "$target" == "unitree_slam" || "$target" == "wheel_odom" ]]; then
+        for pat in "[f]astlio_mapping" "[o]ctomap_server_node" "[m]ppi_controller" "[d]1_controller" "[o]bstacle_avoider"; do
+          if pgrep -f "$pat" >/dev/null 2>&1; then
+            emit_status false "建图或避障作业运行中，请先停止作业后再关闭该传感器"
+            exit 0
+          fi
+        done
+      fi
+    fi
+
+    stop_xt16_only() {
+      if pgrep -x unitree_slam >/dev/null 2>&1; then
+        return 2
+      fi
+      pkill -INT -x xt16_driver 2>/dev/null || true
+      for _ in $(seq 1 8); do
+        pgrep -x xt16_driver >/dev/null 2>&1 || break
+        sleep 0.3
+      done
+      if pgrep -x xt16_driver >/dev/null 2>&1; then
+        pkill -TERM -x xt16_driver 2>/dev/null || true
+        sleep 0.5
+      fi
+      if pgrep -x xt16_driver >/dev/null 2>&1; then
+        return 1
+      fi
+      return 0
+    }
+
+    start_xt16_only() {
+      if pgrep -x xt16_driver >/dev/null 2>&1; then
+        return 0
+      fi
+      if command -v ss >/dev/null 2>&1 && ss -lun 2>/dev/null | grep -q ':2368 '; then
+        return 3
+      fi
+      (
+        cd "$HOME/slam_run/bin"
+        setsid env LD_LIBRARY_PATH="$HOME/cyclonedds_ws/install/cyclonedds/lib:${LD_LIBRARY_PATH:-}" \
+          ./xt16_driver </dev/null >"$LOG_DIR/sensor_xt16.log" 2>&1 &
+      )
+      for _ in $(seq 1 10); do
+        if pgrep -x xt16_driver >/dev/null 2>&1; then
+          return 0
+        fi
+        sleep 0.25
+      done
+      return 1
+    }
+
+    stop_camera_only() {
+      pkill -INT -f "[o]rbbec_camera_node" 2>/dev/null || true
+      pkill -INT -f "[g]emini_330_series.launch.py" 2>/dev/null || true
+      for _ in $(seq 1 10); do
+        pgrep -f "[o]rbbec_camera_node" >/dev/null 2>&1 || break
+        sleep 0.3
+      done
+      if pgrep -f "[o]rbbec_camera_node" >/dev/null 2>&1; then
+        pkill -TERM -f "[o]rbbec_camera_node" 2>/dev/null || true
+        pkill -TERM -f "[g]emini_330_series.launch.py" 2>/dev/null || true
+        sleep 0.8
+      fi
+      if pgrep -f "[o]rbbec_camera_node" >/dev/null 2>&1; then
+        pkill -KILL -f "[o]rbbec_camera_node" 2>/dev/null || true
+        sleep 0.4
+      fi
+      if pgrep -f "[o]rbbec_camera_node" >/dev/null 2>&1; then
+        return 1
+      fi
+      return 0
+    }
+
+    start_camera_only() {
+      if pgrep -f "[o]rbbec_camera_node" >/dev/null 2>&1; then
+        return 0
+      fi
+      local cam_args
+      cam_args="$(python3 - <<'PY'
+import json, os
+p = os.path.expanduser("~/go2w_custom_sensors/sensor_config.json")
+cw, ch, dw, dh, fps = 640, 480, 640, 480, 15
+auto_exp, align, en_imu, sync_imu, domain = "true", "false", "false", "false", "system"
+imu_extra = ""
+if os.path.isfile(p):
+    try:
+        c = (json.load(open(p, "r", encoding="utf-8")) or {}).get("camera") or {}
+        if isinstance(c.get("rgb"), str) and "x" in c["rgb"]:
+            cw, ch = [int(v) for v in c["rgb"].split("x", 1)]
+        if isinstance(c.get("depth"), str) and "x" in c["depth"]:
+            dw, dh = [int(v) for v in c["depth"].split("x", 1)]
+        fps = int(c.get("fps", 15))
+        auto_exp = "true" if c.get("exposure", "auto") == "auto" else "false"
+        align = "true" if c.get("align", False) else "false"
+        en_imu = "true" if c.get("enable_imu", False) else "false"
+        sync_imu = "true" if (c.get("enable_imu", False) and c.get("sync", False)) else "false"
+        domain = "device" if c.get("domain") == "device" else "system"
+        if c.get("enable_imu"):
+            hz = int(c.get("hz", 200))
+            g = int(c.get("g", 8))
+            dps = int(c.get("dps", 1000))
+            imu_extra = f"accel_rate:={hz}hz gyro_rate:={hz}hz accel_range:={g}g gyro_range:={dps}dps"
+    except Exception:
+        pass
+print(
+    f"color_width:={cw} color_height:={ch} color_fps:={fps} "
+    f"depth_width:={dw} depth_height:={dh} depth_fps:={fps} "
+    f"enable_color_auto_exposure:={auto_exp} depth_registration:={align} "
+    f"enable_accel:={en_imu} enable_gyro:={en_imu} "
+    f"enable_sync_output_accel_gyro:={sync_imu} time_domain:={domain} {imu_extra}".strip()
+)
+PY
+)"
+      (
+        load_base_env
+        set +u
+        [[ -f "$HOME/orbbec_ws/install/local_setup.bash" ]] && source "$HOME/orbbec_ws/install/local_setup.bash" >/dev/null 2>&1
+        set -u
+        # shellcheck disable=SC2086
+        setsid ros2 launch orbbec_camera gemini_330_series.launch.py \
+          uvc_backend:=v4l2 ldp_power_level:=2 enable_point_cloud:=false \
+          $cam_args \
+          </dev/null >"$LOG_DIR/sensor_camera.log" 2>&1 &
+        echo $! > /tmp/orbbec_cam.pid
+      )
+      for _ in $(seq 1 18); do
+        if pgrep -f "[o]rbbec_camera_node" >/dev/null 2>&1; then
+          return 0
+        fi
+        sleep 0.25
+      done
+      return 1
+    }
+
+    stop_slam_only() {
+      if [[ -f /home/unitree/slam_run/slam.sh ]]; then
+        bash /home/unitree/slam_run/slam.sh stop >/dev/null 2>&1 || true
+      fi
+      pkill -INT -x unitree_slam 2>/dev/null || true
+      pkill -INT -x xt16_driver 2>/dev/null || true
+      for _ in $(seq 1 10); do
+        if ! pgrep -x unitree_slam >/dev/null 2>&1 && ! pgrep -x xt16_driver >/dev/null 2>&1; then
+          break
+        fi
+        sleep 0.3
+      done
+      pkill -TERM -x unitree_slam 2>/dev/null || true
+      pkill -TERM -x xt16_driver 2>/dev/null || true
+      sleep 0.4
+      if pgrep -x unitree_slam >/dev/null 2>&1; then
+        return 1
+      fi
+      return 0
+    }
+
+    sensor_rc=0
+    case "${target}:${action}" in
+      xt16:start)
+        start_xt16_only || sensor_rc=$?
+        if [[ $sensor_rc -eq 0 ]]; then emit_status true "XT-16 激光雷达已启动"
+        elif [[ $sensor_rc -eq 3 ]]; then emit_status false "UDP 2368 端口已被其他进程占用，无法启动 XT-16"
+        else emit_status false "XT-16 激光雷达启动失败，请检查 /tmp/go2w_lichtblick_logs/sensor_xt16.log"; fi
+        ;;
+      xt16:stop)
+        stop_xt16_only || sensor_rc=$?
+        if [[ $sensor_rc -eq 0 ]]; then emit_status true "XT-16 激光雷达已关闭"
+        elif [[ $sensor_rc -eq 2 ]]; then emit_status false "XT-16 正由 unitree_slam 托管，请先关闭 SLAM / 主 IMU 服务"
+        else emit_status false "XT-16 激光雷达未能完全退出"; fi
+        ;;
+      xt16:restart)
+        if pgrep -x unitree_slam >/dev/null 2>&1; then
+          stop_slam_only || true
+          if ensure_slam_imu; then emit_status true "XT-16 与 unitree_slam 已协同重启"
+          else emit_status false "协同重启失败，请检查 /tmp/go2w_lichtblick_logs/slam_start.log"; fi
+        else
+          stop_xt16_only || true
+          sleep 0.4
+          if start_xt16_only; then emit_status true "XT-16 激光雷达已重启"
+          else emit_status false "XT-16 重启失败，请检查 /tmp/go2w_lichtblick_logs/sensor_xt16.log"; fi
+        fi
+        ;;
+      camera:start)
+        if start_camera_only; then emit_status true "Gemini 335L 相机已启动"
+        else emit_status false "Gemini 335L 启动失败，请检查 /tmp/go2w_lichtblick_logs/sensor_camera.log"; fi
+        ;;
+      camera:stop)
+        if stop_camera_only; then emit_status true "Gemini 335L 相机已关闭"
+        else emit_status false "Gemini 335L 未能完全退出"; fi
+        ;;
+      camera:restart)
+        stop_camera_only || true
+        sleep 0.5
+        if start_camera_only; then emit_status true "Gemini 335L 相机已重启"
+        else emit_status false "Gemini 335L 重启失败，请检查 /tmp/go2w_lichtblick_logs/sensor_camera.log"; fi
+        ;;
+      unitree_slam:start)
+        if ensure_slam_imu; then emit_status true "unitree_slam / 主 IMU 服务已启动"
+        else emit_status false "unitree_slam 启动失败，请检查 /tmp/go2w_lichtblick_logs/slam_start.log"; fi
+        ;;
+      unitree_slam:stop)
+        if stop_slam_only; then emit_status true "unitree_slam / 主 IMU 服务已关闭（XT-16 已联动停止，相机未受影响）"
+        else emit_status false "unitree_slam 未能完全退出"; fi
+        ;;
+      unitree_slam:restart)
+        stop_slam_only || true
+        sleep 0.5
+        if ensure_slam_imu; then emit_status true "unitree_slam / 主 IMU 服务已重启"
+        else emit_status false "unitree_slam 重启失败，请检查 /tmp/go2w_lichtblick_logs/slam_start.log"; fi
+        ;;
+      wheel_odom:start)
+        start_wheel_odom
+        if proc_alive "wheel_odom_cov.py" || proc_alive "go2w_wheel_odom.py"; then
+          emit_status true "轮腿里程计 /go2w/odom 已启动"
+        else
+          emit_status false "轮腿里程计启动失败，请检查 /tmp/go2w_lichtblick_logs/wheel_odom.log"
+        fi
+        ;;
+      wheel_odom:stop)
+        stop_wheel_odom
+        emit_status true "轮腿里程计 /go2w/odom 已关闭"
+        ;;
+      wheel_odom:restart)
+        stop_wheel_odom
+        sleep 0.3
+        start_wheel_odom
+        if proc_alive "wheel_odom_cov.py" || proc_alive "go2w_wheel_odom.py"; then
+          emit_status true "轮腿里程计 /go2w/odom 已重启"
+        else
+          emit_status false "轮腿里程计重启失败，请检查 /tmp/go2w_lichtblick_logs/wheel_odom.log"
+        fi
+        ;;
+      utlidar:start)
+        u_res="$(switch_utlidar ON || true)"
+        u_frames="$(python3 -c 'import json,sys; d=json.loads(sys.argv[1] or "{}"); print(d.get("frames",0))' "$u_res" 2>/dev/null || echo 0)"
+        u_subs="$(python3 -c 'import json,sys; d=json.loads(sys.argv[1] or "{}"); print(d.get("subs",0))' "$u_res" 2>/dev/null || echo 0)"
+        if [[ "$u_subs" -eq 0 && "$u_frames" -eq 0 ]]; then
+          emit_status false "未检测到 /utlidar/switch 订阅节点，请确认底盘服务在线"
+        else
+          emit_status true "已向 /utlidar/switch 下发 ON 开启自带避障雷达（实测点云 ${u_frames} 帧）"
+        fi
+        ;;
+      utlidar:stop)
+        u_res="$(switch_utlidar OFF || true)"
+        u_frames="$(python3 -c 'import json,sys; d=json.loads(sys.argv[1] or "{}"); print(d.get("frames",0))' "$u_res" 2>/dev/null || echo 0)"
+        u_subs="$(python3 -c 'import json,sys; d=json.loads(sys.argv[1] or "{}"); print(d.get("subs",0))' "$u_res" 2>/dev/null || echo 0)"
+        if [[ "$u_subs" -eq 0 && "$u_frames" -eq 0 ]]; then
+          emit_status false "未检测到 /utlidar/switch 订阅节点，无法确认避障雷达状态"
+        else
+          emit_status true "已向 /utlidar/switch 下发 OFF 关闭自带避障雷达（实测点云 ${u_frames} 帧）"
+        fi
+        ;;
+      utlidar:restart)
+        switch_utlidar OFF >/dev/null || true
+        sleep 0.5
+        u_res="$(switch_utlidar ON || true)"
+        u_frames="$(python3 -c 'import json,sys; d=json.loads(sys.argv[1] or "{}"); print(d.get("frames",0))' "$u_res" 2>/dev/null || echo 0)"
+        emit_status true "已重启自带避障雷达（/utlidar/switch OFF→ON，实测点云 ${u_frames} 帧）"
+        ;;
+    esac
     ;;
 
   start_stack)
@@ -477,6 +843,7 @@ MOTION_TOPICS = {"/cmd_vel", "/go2w_mppi/cmd_vel", "/api/sport/request"}
 def pkg_exists(pkg):
     roots = [
         "/opt/ros/foxy/share",
+        os.path.expanduser("~/go2w_fastlio_r1_ws/install/" + pkg + "/share"),
         os.path.expanduser("~/zzh_fastlio_ws/install/" + pkg + "/share"),
         os.path.expanduser("~/rosbag2_foxy_future_ws/install/" + pkg + "/share"),
         os.path.expanduser("~/go2w_mppi_ws/install/" + pkg + "/share"),
@@ -653,6 +1020,10 @@ for path in sorted(glob.glob(os.path.join(root, "*", "*", "algorithm.yaml"))):
         running, runtime_detail = recorder_state(d)
     elif aid == "go2w_unknown_explore":
         running, runtime_detail = humble_explore_state()
+    elif aid == "fastlio_go2w_r1":
+        running = alive("fastlio_r1[.]launch[.]py") or alive("go2w_fastlio_r1_ws.*fastlio_mapping")
+        if running:
+            runtime_detail = "R1 主 IMU · 独立工作区"
     elif aid == "fastlio_live":
         running = alive("fastlio_live\\.launch\\.py") or alive("zzh_fastlio_ws.*fastlio_mapping", exclude="explore_lio")
         if running:
@@ -707,11 +1078,19 @@ for path in sorted(glob.glob(os.path.join(root, "*", "*", "algorithm.yaml"))):
         safety_level = "readonly"
         can_start = has_run and status == "ready" and aid not in ("fastlio_split",)
 
+    if aid == "lio_sam":
+        can_start = False  # The stock run.sh references a missing launch file.
+        runtime_detail = "通过作业主台的 XT-16 适配入口启动，使用独立坐标系。"
     inputs = [v.get("topic", k) if isinstance(v, dict) else str(v) for k, v in (meta.get("inputs") or {}).items()]
     outputs = [v.get("topic", k) if isinstance(v, dict) else str(v) for k, v in (meta.get("outputs") or {}).items()]
     desc = str(meta.get("description") or "")
-    if deprecated and "fastlio_live" not in desc:
+    if aid == "fast_lio" and "fastlio_live" not in desc:
         desc = (desc + "（旧版，建议改用 fastlio_live）").strip()
+    home_prefix = os.path.expanduser("~").rstrip("/") + "/"
+    ws_link = os.path.join(d, "workspace")
+    ws_real = os.path.realpath(ws_link) if os.path.islink(ws_link) and os.path.isdir(ws_link) else ""
+    if not ws_real.startswith(home_prefix):
+        ws_real = ""
     items.append({
         "id": aid,
         "category": cat,
@@ -722,6 +1101,7 @@ for path in sorted(glob.glob(os.path.join(root, "*", "*", "algorithm.yaml"))):
         "inputs": inputs,
         "outputs": outputs,
         "path": d,
+        "workspacePath": ws_real,
         "status": status,
         "statusText": st_text,
         "running": bool(running),
@@ -859,6 +1239,10 @@ PY
     ;;
 
   start_algo)
+    if [[ "${1:-}" == "lio_sam" ]]; then
+      emit_status false "请从作业主台启动 LIO-SAM 的 XT-16 适配入口"
+      exit 0
+    fi
     aid="${1:-}"
     if [[ ! "$aid" =~ ^[A-Za-z0-9_-]{1,64}$ ]]; then
       emit_status false "算法 ID 无效"
@@ -1147,17 +1531,21 @@ PY
       else
         emit_status false "保存 OctoMap 地图失败，请查看 /tmp/go2w_lichtblick_logs/save_map.log"
       fi
-    elif proc_alive "fastlio_mapping"; then
+    elif proc_alive "fastlio_mapping" || proc_alive "lio_sam_mapOptimization"; then
+      mkdir -p /home/unitree/fastlio_ws/maps
       out_pcd="/home/unitree/fastlio_ws/maps/${clean_name}.pcd"
+      if [[ -e "$out_pcd" ]]; then
+        emit_status false "同名点云已存在，请更换文件名"
+        exit 0
+      fi
       if (
         load_base_env
-        python3 /home/unitree/survey_ws/tools/export_pointcloud_pcd.py "$out_pcd" --topic /Laser_map --timeout 10 >"$LOG_DIR/save_map.log" 2>&1 || \
-        python3 /home/unitree/survey_ws/tools/export_pointcloud_pcd.py "$out_pcd" --topic /cloud_registered --timeout 10 >>"$LOG_DIR/save_map.log" 2>&1
+        python3 /home/unitree/survey_ws/tools/export_pointcloud_pcd.py "$out_pcd" --topic /Laser_map --timeout 10 >"$LOG_DIR/save_map.log" 2>&1
       ); then
         write_state_json lastMap="$out_pcd"
         emit_status true "已导出点云地图: $out_pcd"
       else
-        emit_status false "导出 PCD 地图失败，请查看 /tmp/go2w_lichtblick_logs/save_map.log"
+        emit_status false "未收到 /Laser_map 完整地图，请查看 /tmp/go2w_lichtblick_logs/save_map.log"
       fi
     else
       emit_status false "当前未运行 OctoMap 或 FAST-LIO2，无可保存的地图"

@@ -160,5 +160,5 @@ export const defaultLayers = {
   cost: false,
   compare: false,
 }
-export const names = ['硬件接入', '传感体检', '算法方案', '作业主台', '同步回放','地图巡检']
+export const names = ['硬件接入', '传感体检', '算法方案', '作业主台', '地图管理','地图巡检']
 export type Page = 0 | 1 | 2 | 3 | 4 | 5

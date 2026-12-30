@@ -63,6 +63,7 @@ export type OdomSample = {
   t: number
 }
 export type ConnectionInfo = {
+  mapLibrary?: boolean
   connected: boolean
   connecting: boolean
   profile: 'wired' | 'cug_wireless' | 'custom'
@@ -82,6 +83,7 @@ export type ConnectionInfo = {
   offline?: boolean
   disabled?: string[]
   humbleOnly?: boolean
+  missionPlans?: boolean
 }
 export type ProbeResult = {
   ok: boolean
@@ -98,11 +100,9 @@ export type ProbeResult = {
   error?: string
 }
 export type DiscoverResult = {
-  ok: boolean
-  wireless: { host: string; port: number; ms: number | null }[]
-  cachedWireless: string[]
-  wiredAvailable: boolean
-  hasCugKey: boolean
+  wireless: { host: string; port: number; verified?: boolean }[]
+  message?: string
+  hasCugKey?: boolean
 }
 export type AlgorithmItem = {
   id: string
@@ -114,6 +114,7 @@ export type AlgorithmItem = {
   inputs: string[]
   outputs: string[]
   path: string
+  workspacePath?: string
   status: 'ready' | 'partial' | 'missing_deps'
   statusText: string
   running: boolean
@@ -136,6 +137,39 @@ export type AlgorithmDetail = {
   params: string
   logPath: string
   log: string
+}
+export type SensorTarget = 'xt16' | 'camera' | 'unitree_slam' | 'wheel_odom' | 'utlidar'
+export type SensorAction = 'start' | 'stop' | 'restart'
+export type TeleopRunMode = 'normal' | 'high_speed' | 'terrain'
+export type TeleopPosture = 'balance_stand' | 'stand_up' | 'stand_down' | 'recovery_stand'
+export type TeleopResult = {
+  ok: boolean
+  label: string
+  detail: string
+  ts?: number
+}
+export type TeleopStatus = {
+  ok?: boolean
+  connected?: boolean
+  armed: boolean
+  daemonAlive?: boolean
+  moving?: boolean
+  vx: number
+  vy: number
+  wz: number
+  gait: 0 | 1 | 2
+  runMode?: TeleopRunMode
+  speedLevel?: -1 | 0 | 1
+  continuousGait?: boolean
+  gaitType?: number | null
+  sportMode?: number | null
+  motionForm?: string
+  motionName?: string
+  lastResult?: TeleopResult | null
+  estop?: boolean
+  reason?: string
+  lastCmdAgeMs?: number | null
+  error?: string
 }
 export type RobotStatus = {
   ok: boolean
@@ -222,7 +256,7 @@ export class Feed {
     connected: false,
     connecting: false,
     profile: 'cug_wireless',
-    host: '172.27.8.76',
+    host: '',
     port: 22222,
     user: 'unitree',
     batchOk: false,
@@ -350,8 +384,9 @@ export class Feed {
     this.jumpRejectedCount = 0
     this.emit()
   }
-  async api<T = RobotStatus>(path: string, body?: Record<string, unknown>): Promise<T> {
+  async api<T = RobotStatus>(path: string, body?: Record<string, unknown>, signal?: AbortSignal): Promise<T> {
     const res = await fetch(path, {
+      signal,
       method: body ? 'POST' : 'GET',
       headers: body ? { 'Content-Type': 'application/json' } : undefined,
       body: body ? JSON.stringify(body) : undefined,
@@ -386,8 +421,8 @@ export class Feed {
       // 忽略单次探测失败
     }
   }
-  async discover() {
-    return this.api<DiscoverResult>('/api/connect/discover')
+  async discover(signal?: AbortSignal) {
+    return this.api<DiscoverResult>('/api/connect/discover', undefined, signal)
   }
   async probe(params: { host: string; user: string; port: number; profile: string; autoNetwork?: boolean }) {
     return this.api<ProbeResult>('/api/connect/probe', params)
@@ -426,6 +461,18 @@ export class Feed {
       '/api/sensors/start',
       {},
     )
+  }
+  async sensorPower(sensor: SensorTarget, action: SensorAction) {
+    const res = await this.api<RobotStatus>('/api/sensor/power', { sensor, action })
+    this.robotStatus = res
+    this.emit()
+    return res
+  }
+  async teleopStatus() {
+    return this.api<TeleopStatus>('/api/teleop/status')
+  }
+  async teleop(body: Record<string, unknown>) {
+    return this.api<TeleopStatus>('/api/teleop', body)
   }
   async loadSensorConfig() {
     try {
@@ -484,6 +531,18 @@ export class Feed {
   async getAlgorithmDetail(id: string) {
     return this.api<AlgorithmDetail>(`/api/algorithms/detail?id=${encodeURIComponent(id)}`)
   }
+  async openInVscode(opts: { scope?: 'root' | 'algo'; id?: string; target?: 'algo' | 'workspace' }) {
+    return this.api<{
+      ok: boolean
+      alias: string
+      host?: string
+      remotePath: string
+      label: string
+      folderUri: string
+      hasRemoteSsh?: boolean
+      message?: string
+    }>('/api/vscode/open', opts as Record<string, unknown>)
+  }
   async refreshStatus() {
     try {
       const res = await this.api<RobotStatus>('/api/status')
@@ -527,7 +586,6 @@ export class Feed {
     this.images[k] = ''
   }
   pushBinary(buf: ArrayBuffer) {
-    if (this.conn.disabled?.length) return
     const frame = decodeG2WBFrame(buf)
     if (!frame) return
     const t = Date.now()
@@ -546,6 +604,7 @@ export class Feed {
       return
     }
     if (type === MSG_CLOUD_XT) {
+      if (!this.isEnabled('xt')) return
       const { points } = decodeQuantizedCloud(payload)
       if (points.length) {
         this.xt = points
@@ -554,6 +613,7 @@ export class Feed {
       return
     }
     if (type === MSG_CLOUD_NEAR) {
+      if (!this.isEnabled('cloud')) return
       const { points } = decodeQuantizedCloud(payload)
       if (points.length) {
         this.clouds.push(points)
@@ -569,6 +629,7 @@ export class Feed {
       return
     }
     if (type === MSG_CLOUD_REG) {
+      if (!this.isEnabled('reg')) return
       const { points } = decodeQuantizedCloud(payload)
       if (points.length) {
         this.reg = points
@@ -577,6 +638,7 @@ export class Feed {
       return
     }
     if (type === MSG_MAP_SNAPSHOT) {
+      if (!this.isEnabled('octomap') && !this.isEnabled('reg')) return
       const { points, sourceCode } = decodeQuantizedCloud(payload)
       if (points.length) {
         this.map3d = points
@@ -586,6 +648,7 @@ export class Feed {
       return
     }
     if (type === MSG_MAP_DELTA) {
+      if (!this.isEnabled('octomap') && !this.isEnabled('reg')) return
       const { points, sourceCode } = decodeQuantizedCloud(payload)
       if (points.length) {
         this.map3d = mergeMapDelta(this.map3d, points, 120000)
@@ -601,14 +664,17 @@ export class Feed {
       return
     }
     if (type === MSG_IMAGE_COLOR) {
+      if (!this.isEnabled('color')) return
       this.setBlobImage('color', payload)
       return
     }
     if (type === MSG_IMAGE_DEPTH) {
+      if (!this.isEnabled('depth')) return
       this.setBlobImage('depth', payload)
       return
     }
     if (type === MSG_MAP_2D) {
+      if (!this.isEnabled('map2d')) return
       const grid = decodeBinaryMap2D(payload)
       if (grid) {
         this.map2d = grid
@@ -683,7 +749,6 @@ export class Feed {
         ws.binaryType = 'arraybuffer'
         ws.onmessage = (e) => {
           if (!(e.data instanceof ArrayBuffer)) return
-          if(this.conn.disabled?.length)return
           if (!this.wsActive) {
             this.wsActive = true
             if (stream) {
@@ -930,12 +995,8 @@ export function Live() {
     [full, expand] = useState(false),
     [stack, accumulate] = useState(true)
   useEffect(() => {
-    const s = new EventSource('/stream')
-    s.onmessage = (e) => {
-      const batch = JSON.parse(e.data)
-      f.conn.disabled = batch.channels || []
-      f.push(batch)
-    }
+    // 复用 Feed.subscribe：优先走 WebSocket /ws 接收 C++17 二进制帧（点云/图像/遥测），不可用时回退 /stream
+    const unsub = f.subscribe(f.link)
     const timer = setInterval(() => {
       f.expire()
       tick(Date.now())
@@ -949,7 +1010,7 @@ export function Live() {
     document.addEventListener('keydown', esc)
     return () => {
       clearInterval(timer)
-      s.close()
+      unsub()
       document.removeEventListener('keydown', esc)
     }
   }, [f])

@@ -1,10 +1,13 @@
+import { MapLibrary } from './MapLibrary'
+import type { Prior } from './patrolGrid'
+import { MissionContext, useMissionPlan } from './MissionPlan'
 import { useEffect, useMemo, useState, useRef } from 'react'
 import {
   PlugZap,
   Activity,
   SlidersHorizontal,
   Compass,
-  History,
+  Map as MapIcon,
   ChevronDown,
   Sun,
   Moon,
@@ -22,6 +25,8 @@ import {
   TriangleAlert,
   MonitorPlay,
   Link2,
+  Gamepad2,
+  Power,
 } from 'lucide-react'
 import {
   defaults,
@@ -43,7 +48,10 @@ import { Patrol } from './Patrol'
 import { Route as PatrolIcon } from 'lucide-react'
 import { Diagnostics, readableTemps } from './Diagnostics'
 import { Subscriptions } from './Subscriptions'
+import { SensorControl } from './SensorControl'
+import { TeleopPad } from './TeleopPad'
 import { feeds, type Feed } from './Live'
+import { useWirelessDiscovery } from './useWirelessDiscovery'
 import { Stage } from './Stage'
 import { Vision, Body, Imu, Select } from './Instruments'
 import { Hardware, Algorithms, type Revision } from './Settings'
@@ -54,7 +62,7 @@ import { Recorder, Replay, Exports, hzFor, makeDemo, type Capture } from './Arch
 import { saveArchive, listArchives, stats, demoSample, type Archive } from './data'
 import { alignSensorCloud, shiftCloudToOrigin } from './data/odom'
 
-const icons = [PlugZap, Activity, SlidersHorizontal, Compass, History,PatrolIcon]
+const icons = [PlugZap, Activity, SlidersHorizontal, Compass, MapIcon,PatrolIcon]
 const deviceModes = {
   direct: '有线实机 · 只读',
   demo: '离线演示',
@@ -70,6 +78,8 @@ export default function App({ link, feed }: { link: Link; feed?: Feed }) {
   const [zoom, enlarge] = useState<'image' | 'depth'>()
   const [motionUnlocked, setMotionUnlocked] = useState(false)
   const [unlockChecks, setUnlockChecks] = useState([false, false, false])
+  const [teleopOpen, setTeleopOpen] = useState(false)
+  const [sensorOpen, setSensorOpen] = useState(false)
   const realtime = !!feed || link.nativeLive
   const near = cloudSrc === 'near'
   const [, setFeedRev] = useState(0)
@@ -83,7 +93,7 @@ export default function App({ link, feed }: { link: Link; feed?: Feed }) {
     }
   }, [link, feed])
   const [connProfile, setConnProfile] = useState<'cug_wireless' | 'wired' | 'custom'>('cug_wireless')
-  const [connHost, setConnHost] = useState('172.27.8.76')
+  const [manualHost, setConnHost] = useState<string>()
   const [connPort, setConnPort] = useState('22222')
   const [connUser, setConnUser] = useState('unitree')
   const [connPass, setConnPass] = useState('')
@@ -91,15 +101,19 @@ export default function App({ link, feed }: { link: Link; feed?: Feed }) {
   const [connAutoNet, setConnAutoNet] = useState(true)
   const [connBusy, setConnBusy] = useState(false)
   const [probeInfo, setProbeInfo] = useState<import('./Live').ProbeResult>()
-  const [discoverInfo, setDiscoverInfo] = useState<import('./Live').DiscoverResult>()
-  const [liveTask, setLiveTask] = useState<'explore' | 'prior'>('explore')
+  const [joining, setJoining] = useState(false)
+  const wireless = useWirelessDiscovery(feed, joining)
+  const pending = joining || !!feed?.conn.connecting
+  const connHost = manualHost ?? (connProfile === 'cug_wireless' ? wireless.device?.host ?? '' : '')
+  const quickReady = !!wireless.device && !connBusy && !pending
+  const wirelessText = pending ? '正在连接机器狗…' : wireless.message
   const [page, go] = useState<Page>(() => {
       if(location.hash==='#patrol')return 5
+      if (location.hash === '#maps' || location.hash === '#replay') return 4
       if (!feed) return 1
       if (location.hash === '#mission') return 3
       if (location.hash === '#algorithms') return 2
       if (location.hash === '#hardware') return 0
-      if (location.hash === '#replay') return 4
       if (location.hash === '#health') return 1
       return 1
     }),
@@ -107,6 +121,9 @@ export default function App({ link, feed }: { link: Link; feed?: Feed }) {
     [origin] = useState(now - 5100),
     [light, theme] = useState(() => load('theme.v2', true)),
     [full, expand] = useState(false)
+  const [replayView, showReplay] = useState(location.hash === '#replay')
+  const [customMap, setCustomMap] = useState<Prior>()
+  const missionPlan = useMissionPlan(page === 2 || page === 3 || (page === 4 && !replayView) ? feed : undefined)
   const [revisions, history] = useState<Revision[]>(() => load('revisions', [localRevision]))
   const [draft, propose] = useState<Plan>(() =>
       feed
@@ -160,7 +177,7 @@ export default function App({ link, feed }: { link: Link; feed?: Feed }) {
   const actual = job ?? accepted
   const elapsed = isDemo ? (capture ? (now - capture.start) / 1000 : 0) : (snap?.elapsed ?? 0)
   const locked = busy || !online || halt || (!isDemo && link.mode !== 'wired')
-  const playback = page === 4
+  const playback = page === 4 && replayView
   link.replay = playback
   link.blocked = halt
   const recording = active && (isDemo ? !job || job.record : snap?.recording)
@@ -229,7 +246,8 @@ export default function App({ link, feed }: { link: Link; feed?: Feed }) {
     clearTimeout(clear.current)
     clear.current = setTimeout(() => notice(''), 3000)
   }
-  function navigate(next: Page) {
+  function navigate(next: Page, archiveView = false) {
+    if (next === 4) showReplay(archiveView)
     if (next === 3 && !feed && !actual) {
       next = 2
       say('请先确认本次作业方案')
@@ -387,8 +405,45 @@ export default function App({ link, feed }: { link: Link; feed?: Feed }) {
   }
   function connection() {
     if(feed?.conn.offline)return say('当前为离线开发版，不会连接机器狗')
+    if (feed?.conn.connected) {
+      setConnHost(feed.conn.host)
+      setConnPort(String(feed.conn.port))
+      setConnUser(feed.conn.user)
+      setConnProfile(feed.conn.profile)
+    } else if (connProfile === 'cug_wireless') {
+      setConnHost(undefined)
+    }
+    setProbeInfo(undefined)
     pickMode(link.mode)
     modal('connection')
+  }
+
+  async function joinRobot(quick = false) {
+    if (!feed || feed.conn.offline || pending || connBusy || (quick && !quickReady)) return
+    const profile = quick ? 'cug_wireless' : connProfile
+    const host = quick ? wireless.device?.host : connHost.trim()
+    if (!host) return
+    setJoining(true)
+    setConnBusy(true)
+    setConnPass('')
+    try {
+      const r = await feed.connect({
+        host,
+        user: quick ? 'unitree' : connUser,
+        port: quick ? wireless.device!.port : Number(connPort) || (profile === 'cug_wireless' ? 22222 : 22),
+        profile,
+        password: profile === 'cug_wireless' ? '' : connPass,
+        installKey: profile !== 'cug_wireless' && connInstallKey,
+        autoNetwork: profile === 'wired' && connAutoNet,
+      })
+      say(r.message || '已连接机器狗')
+      modal('')
+    } catch (e) {
+      say(String(e))
+    } finally {
+      setJoining(false)
+      setConnBusy(false)
+    }
   }
   const liveSegment = active && !job
   return (
@@ -420,18 +475,13 @@ export default function App({ link, feed }: { link: Link; feed?: Feed }) {
         <div className="row controls">
           {feed && (
             <button
-              disabled={feed.conn.offline} className={'connPill ' + (feed.conn.connected ? 'on' : '')}
-              onClick={() => {
-                setConnHost(feed.conn.host || connHost)
-                setConnPort(String(feed.conn.port || connPort))
-                setConnUser(feed.conn.user || connUser)
-                setConnProfile(feed.conn.profile || connProfile)
-                setProbeInfo(undefined)
-                modal('connection')
-              }}
+              disabled={feed.conn.offline || pending || connBusy}
+              className={'connPill ' + (feed.conn.connected ? 'on' : '')}
+              title={quickReady ? wirelessText : '连接设置'}
+              onClick={() => quickReady ? void joinRobot(true) : connection()}
             >
               <span className="dot" />
-              {feed.conn.offline?'离线工作台':feed.conn.connected ? `${feed.conn.host}` : '连接机器狗'}
+              {feed.conn.offline?'离线工作台':feed.conn.connected ? feed.conn.host : pending ? '正在连接…' : quickReady ? '连接机器狗' : '连接设置'}
             </button>
           )}
           <button
@@ -475,7 +525,7 @@ export default function App({ link, feed }: { link: Link; feed?: Feed }) {
           {feed
             ? feed.conn.connected
               ? `${feed.conn.profile === 'cug_wireless' ? '校园网无线' : '有线直连'} · ${feed.active}/${feed.expectedCoreFeeds.length}`
-              :feed.conn.offline?'离线模式 · 不连接设备':'未连接 · 点击连接机器狗'
+              :feed.conn.offline?'离线模式 · 不连接设备':pending ? '正在连接…' : wireless.device ? `CUG · ${wireless.device.host} · 连接设置` : '查找机器狗中 · 连接设置'
             : link.nativeLive
               ? 'Lichtblick · 实机只读'
               : deviceModes[link.mode]}
@@ -513,6 +563,22 @@ export default function App({ link, feed }: { link: Link; feed?: Feed }) {
           </button>
         )}
         {(feed||host||link.mode==='wired'||link.mode==='campus')&&<button className="subtle" onClick={()=>modal('subscriptions')}><SlidersHorizontal size={16}/>数据订阅</button>}
+        <button
+          className={'subtle teleopBtn ' + (sensorOpen ? 'active' : '')}
+          aria-pressed={sensorOpen}
+          title="打开传感器启停控制面板（XT-16 / 335L / SLAM 主 IMU / 轮腿里程计）"
+          onClick={() => setSensorOpen((v) => !v)}
+        >
+          <Power size={14} /> 传感器启停
+        </button>
+        <button
+          className={'subtle teleopBtn ' + (teleopOpen ? 'active' : '')}
+          aria-pressed={teleopOpen}
+          title="打开手动控制（WASD / 方向键 / 电子摇杆）"
+          onClick={() => setTeleopOpen((v) => !v)}
+        >
+          <Gamepad2 size={15} /> 手动控制
+        </button>
         {feed && feed.conn.connected && (
           <div className="transportBar">
             <span className={'enginePill ' + (feed.conn.engine === 'cpp_bin' ? 'cpp' : '')}>
@@ -620,6 +686,10 @@ export default function App({ link, feed }: { link: Link; feed?: Feed }) {
           回放模式 · 已禁用实机启停{active && ' · 机载或模拟采集仍在进行'}
         </div>
       )}
+      {page === 4 && <div className="mapTabs">
+        <button aria-pressed={!playback} onClick={() => showReplay(false)}>地图与点云</button>
+        <button aria-pressed={playback} onClick={() => showReplay(true)}>同步回放</button>
+      </div>}
       <main key={page}>
         {page === 0 && (
           <Hardware
@@ -633,6 +703,8 @@ export default function App({ link, feed }: { link: Link; feed?: Feed }) {
             apply={apply}
             test={test}
             msg={say}
+            sensorOpen={sensorOpen}
+            onToggleSensor={() => setSensorOpen((v) => !v)}
             next={() => navigate(1)}
           />
         )}
@@ -778,12 +850,13 @@ export default function App({ link, feed }: { link: Link; feed?: Feed }) {
                   <div className="connectOverlay">
                     <div className="connectCard">
                       <Link2 size={24} />
-                      <h3>连接你的 Go2-W 机器狗</h3>
-                      <p>支持校园网无线自动发现、有线直连与免密一键绑定，无需手动运行终端脚本。</p>
-                      <div className="row" style={{ gap: 10, justifyContent: 'center' }}>
-                        <button className="primary" onClick={() => modal('connection')}>
-                          连接机器狗
+                      <h3>{pending ? '正在连接 Go2-W' : wireless.device ? '已找到 Go2-W' : '正在查找 Go2-W'}</h3>
+                      <p role="status">{wirelessText}{!wireless.device && !pending && ' 将自动重试。'}</p>
+                      <div className="row" style={{ gap: 10, justifyContent: 'center', flexWrap: 'wrap' }}>
+                        <button className="primary" disabled={!quickReady} onClick={() => void joinRobot(true)}>
+                          {pending ? '正在连接…' : '连接机器狗'}
                         </button>
+                        <button onClick={connection} disabled={pending}>连接设置</button>
                         <button onClick={() => navigate(0)}>配置传感器脚本</button>
                       </div>
                     </div>
@@ -812,9 +885,22 @@ export default function App({ link, feed }: { link: Link; feed?: Feed }) {
                     <div className="panelTitle">
                       <Activity />
                       <h2>轮腿里程计与话题</h2>
-                      <span className="push">
-                        {feed.fresh('wheelOdom', 2000) ? '轮腿在线' : '等待 /go2w/odom'}
-                      </span>
+                      <button
+                        className={'push subtle teleopBtn ' + (sensorOpen ? 'active' : '')}
+                        aria-pressed={sensorOpen}
+                        aria-label="传感器启停"
+                        title="打开传感器启停面板"
+                        onClick={() => setSensorOpen((v) => !v)}
+                      >
+                        <Power size={13} /> 传感器
+                      </button>
+                      <button
+                        className={'subtle teleopBtn ' + (teleopOpen ? 'active' : '')}
+                        aria-pressed={teleopOpen}
+                        onClick={() => setTeleopOpen((v) => !v)}
+                      >
+                        <Gamepad2 size={14} /> 手动控制
+                      </button>
                     </div>
                     <div className="odomCard mono">
                       <div>
@@ -917,6 +1003,7 @@ export default function App({ link, feed }: { link: Link; feed?: Feed }) {
             )}
           </div>
         )}
+        <MissionContext.Provider value={missionPlan}>
         {page === 2 && (
           <Algorithms
             version={version}
@@ -937,10 +1024,7 @@ export default function App({ link, feed }: { link: Link; feed?: Feed }) {
               setUnlockChecks([false, false, false])
               modal('unlock')
             }}
-            onLaunchTask={(mode) => {
-              setLiveTask(mode)
-              navigate(3)
-            }}
+            onLaunchTask={() => navigate(3)}
             confirm={() => {
               accept(draft)
               if (!feed) choose(draft.imu)
@@ -976,8 +1060,10 @@ export default function App({ link, feed }: { link: Link; feed?: Feed }) {
               full={full}
               motionUnlocked={motionUnlocked}
               halt={halt}
-              taskMode={liveTask}
-              onTaskModeChange={setLiveTask}
+              teleopOpen={teleopOpen}
+              onToggleTeleop={() => setTeleopOpen((v) => !v)}
+              sensorOpen={sensorOpen}
+              onToggleSensor={() => setSensorOpen((v) => !v)}
               onRequestUnlock={() => {
                 setUnlockChecks([false, false, false])
                 modal('unlock')
@@ -995,8 +1081,28 @@ export default function App({ link, feed }: { link: Link; feed?: Feed }) {
           ) : (
             <button onClick={() => navigate(2)}>重新确认方案</button>
           ))}
-        {page===5&&<Patrol feed={feed}/>}
-        {page === 4 && (
+        {page===5&&<Patrol customMap={customMap} setCustomMap={setCustomMap} feed={feed} teleopOpen={teleopOpen} onToggleTeleop={() => setTeleopOpen((v) => !v)} sensorOpen={sensorOpen} onToggleSensor={() => setSensorOpen((v) => !v)}/>}
+        </MissionContext.Provider>
+        {page === 4 && !playback && (
+          <MapLibrary
+            key={feed?.conn.connected ? feed.conn.host : 'offline'}
+            feed={feed}
+            locked={missionPlan.locked || halt || active}
+            patrol={(map) => {
+              setCustomMap(map)
+              navigate(5)
+              say('已导入 ' + map.name + '，请核对投影并设置起点')
+            }}
+            prior={(name) => {
+              const mapper = missionPlan.selection.mapper
+              missionPlan.choose({mapper: mapper === 'lio_sam' ? 'fastlio_live' : mapper, planner: 'prior'})
+              void missionPlan.runAction('status', {quiet:true})
+              navigate(3)
+              say('已导入 ' + name + '，请核对初始位姿与机载自检')
+            }}
+          />
+        )}
+        {playback && (
           <Replay
             all={all}
             current={current}
@@ -1068,15 +1174,14 @@ export default function App({ link, feed }: { link: Link; feed?: Feed }) {
                           key={id}
                           className={connProfile === id ? 'active' : ''}
                           onClick={() => {
+                            if (id === connProfile) return
                             setConnProfile(id)
                             setProbeInfo(undefined)
-                            if (id === 'cug_wireless') {
-                              setConnHost(discoverInfo?.wireless[0]?.host || '172.27.8.76')
-                              setConnPort('22222')
-                            } else if (id === 'wired') {
-                              setConnHost('192.168.123.18')
-                              setConnPort('22')
-                            }
+                            setConnPass('')
+                            setConnUser('unitree')
+                            setConnHost(id === 'wired' ? '192.168.123.18' :
+                              id === 'cug_wireless' && feed.conn.connected && feed.conn.profile === id ? feed.conn.host : undefined)
+                            setConnPort(id === 'cug_wireless' ? '22222' : '22')
                           }}
                         >
                           {label}
@@ -1091,7 +1196,7 @@ export default function App({ link, feed }: { link: Link; feed?: Feed }) {
                           type="text"
                           value={connHost}
                           onChange={(e) => setConnHost(e.target.value)}
-                          placeholder={connProfile === 'cug_wireless' ? '172.27.8.76' : '192.168.123.18'}
+                          placeholder={connProfile === 'cug_wireless' ? '等待自动查找，也可手动填写' : '192.168.123.18'}
                         />
                       </label>
                       <div className="row" style={{ gap: 10 }}>
@@ -1153,12 +1258,9 @@ export default function App({ link, feed }: { link: Link; feed?: Feed }) {
                         {probeInfo.networkNote ? ` · ${probeInfo.networkNote}` : ''}
                       </div>
                     )}
-                    {discoverInfo && (
-                      <div className="note">
-                        {discoverInfo.wireless.length
-                          ? `发现无线机器狗：${discoverInfo.wireless.map((w) => `${w.host}:${w.port} (${w.ms ?? '—'}ms)`).join('、')}`
-                          : '暂未收到校园网无线组播报到'}
-                        {discoverInfo.wiredAvailable ? ' · 有线 192.168.123.18 可用' : ''}
+                    {connProfile === 'cug_wireless' && !feed.conn.connected && (
+                      <div className="note" role="status">
+                        {manualHost !== undefined ? '使用手动地址，点击「重新查找」恢复自动填写。' : wirelessText}
                       </div>
                     )}
                     {feed.conn.error && !feed.conn.connected && (
@@ -1166,27 +1268,22 @@ export default function App({ link, feed }: { link: Link; feed?: Feed }) {
                     )}
 
                     <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
+                      {connProfile === 'cug_wireless' && !feed.conn.connected && (
+                        <button
+                          disabled={connBusy || pending || (wireless.searching && manualHost === undefined)}
+                          onClick={() => {
+                            setConnHost(undefined)
+                            setConnPort('22222')
+                            setConnUser('unitree')
+                            setProbeInfo(undefined)
+                            wireless.retry()
+                          }}
+                        >
+                          {wireless.searching && manualHost === undefined ? '查找中…' : '重新查找'}
+                        </button>
+                      )}
                       <button
-                        disabled={connBusy}
-                        onClick={() => {
-                          setConnBusy(true)
-                          void feed
-                            .discover()
-                            .then((d) => {
-                              setDiscoverInfo(d)
-                              if (d.wireless.length && connProfile === 'cug_wireless') {
-                                setConnHost(d.wireless[0].host)
-                                setConnPort(String(d.wireless[0].port))
-                              }
-                            })
-                            .catch((e) => say(String(e)))
-                            .finally(() => setConnBusy(false))
-                        }}
-                      >
-                        自动发现
-                      </button>
-                      <button
-                        disabled={connBusy}
+                        disabled={connBusy || pending || !connHost.trim()}
                         onClick={() => {
                           setConnBusy(true)
                           void feed
@@ -1206,31 +1303,11 @@ export default function App({ link, feed }: { link: Link; feed?: Feed }) {
                       </button>
                       <button
                         className="primary push"
-                        disabled={connBusy}
-                        onClick={() => {
-                          setConnBusy(true)
-                          const pass = connPass
-                          setConnPass('')
-                          void feed
-                            .connect({
-                              host: connHost,
-                              user: connUser,
-                              port: Number(connPort) || (connProfile === 'cug_wireless' ? 22222 : 22),
-                              profile: connProfile,
-                              password: pass,
-                              installKey: connInstallKey,
-                              autoNetwork: connAutoNet,
-                            })
-                            .then((r) => {
-                              say(r.message || '已连接机器狗')
-                              modal('')
-                            })
-                            .catch((e) => say(String(e)))
-                            .finally(() => setConnBusy(false))
-                        }}
+                        disabled={connBusy || pending || !connHost.trim()}
+                        onClick={() => void joinRobot()}
                       >
                         <Link2 />
-                        {connBusy ? '正在连接…' : feed.conn.connected ? '重新连接' : '连接机器狗'}
+                        {pending ? '正在连接…' : feed.conn.connected ? '重新连接' : '连接机器狗'}
                       </button>
                     </div>
 
@@ -1487,7 +1564,7 @@ export default function App({ link, feed }: { link: Link; feed?: Feed }) {
                             className="push subtle"
                             onClick={() => {
                               select(a)
-                              navigate(4)
+                              navigate(4, true)
                             }}
                           >
                             回放
@@ -1504,7 +1581,7 @@ export default function App({ link, feed }: { link: Link; feed?: Feed }) {
                       </div>
                     )
                   })}
-                  <button onClick={() => navigate(4)}>
+                  <button onClick={() => navigate(4, true)}>
                     全部归档与导入
                     <ChevronRight />
                   </button>
@@ -1514,6 +1591,20 @@ export default function App({ link, feed }: { link: Link; feed?: Feed }) {
           </section>
         </div>
       )}
+      <SensorControl
+        open={sensorOpen}
+        onClose={() => setSensorOpen(false)}
+        feed={feed}
+        msg={say}
+      />
+      <TeleopPad
+        open={teleopOpen}
+        onClose={() => setTeleopOpen(false)}
+        feed={feed}
+        halt={halt}
+        isDemo={isDemo}
+        msg={say}
+      />
       {msg && (
         <button role="status" className="toast" onClick={() => notice('')}>
           {msg}

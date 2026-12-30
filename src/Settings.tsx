@@ -1,3 +1,5 @@
+import { useContext } from 'react'
+import { MissionContext, PlanControls } from './MissionPlan'
 import { useState } from 'react'
 import { dump } from 'js-yaml'
 import {
@@ -24,6 +26,9 @@ import {
   Square,
   Disc,
   Wrench,
+  Power,
+  Code2,
+  FolderCode,
 } from 'lucide-react'
 import { type Config, type Plan, download, validate, preflight, imus, locs, planners } from './core'
 import { Toggle, Select } from './Instruments'
@@ -100,6 +105,8 @@ export function Hardware({
   test,
   next,
   msg,
+  sensorOpen,
+  onToggleSensor,
 }: {
   config: Config
   locked: boolean
@@ -111,6 +118,8 @@ export function Hardware({
   test: () => void
   next: () => void
   msg?: (t: string) => void
+  sensorOpen?: boolean
+  onToggleSensor?: () => void
 }) {
   const [draft, write] = useState(config),
     [pair, choose] = useState<keyof typeof pairs>('base_lidar'),
@@ -190,6 +199,16 @@ export function Hardware({
         <button className="push" onClick={() => show(!history)}>
           <History /> 版本记录
         </button>
+        {onToggleSensor && (
+          <button
+            className={'teleopBtn ' + (sensorOpen ? 'active' : '')}
+            aria-pressed={sensorOpen}
+            aria-label="传感器启停"
+            onClick={onToggleSensor}
+          >
+            <Power size={14} /> 传感器启停
+          </button>
+        )}
         {feed && (
           <button onClick={() => void doPreview()} disabled={applyBusy || !!error}>
             <FileCode2 /> 预览生成脚本
@@ -464,12 +483,13 @@ export function Algorithms({
   motionUnlocked?: boolean
   halt?: boolean
   onRequestUnlock?: () => void
-  onLaunchTask?: (mode: 'explore' | 'prior') => void
+  onLaunchTask?: () => void
 }) {
   const check = preflight(p, config, live, directLive)
   const [cat, setCat] = useState<string>('all')
   const [debugMode, setDebugMode] = useState(false)
   const [busyAlgo, setBusyAlgo] = useState('')
+  const [vscodeBusy, setVscodeBusy] = useState('')
   const [expanded, setExpanded] = useState<string>('')
   const [detailTab, setDetailTab] = useState<'readme' | 'params' | 'log'>('readme')
   const [detailMap, setDetailMap] = useState<Record<string, AlgorithmDetail>>({})
@@ -515,9 +535,25 @@ export function Algorithms({
     }
   }
 
-  if (directLive && feed) {
-    const exploreAlgo = algos.find((a) => a.id === 'go2w_unknown_explore')
-    const priorAlgo = algos.find((a) => a.id === 'fastlio_split')
+  async function openVscode(
+    opts: { scope?: 'root' | 'algo'; id?: string; target?: 'algo' | 'workspace' },
+    busyKey: string,
+  ) {
+    if (!feed || !feed.conn.connected || feed.conn.offline || vscodeBusy) return
+    setVscodeBusy(busyKey)
+    try {
+      const res = await feed.openInVscode(opts)
+      msg?.(res.message || `已在 VS Code 打开：${res.remotePath}`)
+    } catch (e) {
+      msg?.('调用 VS Code 失败：' + (e instanceof Error ? e.message : String(e)))
+    } finally {
+      setVscodeBusy('')
+    }
+  }
+
+  const mission = useContext(MissionContext)
+  if (directLive && feed && mission) {
+    const { selection, blocked, job, description, module, consumer, legacy } = mission
     const recAlgo = algos.find((a) => a.id === 'single_bag_record')
     const runningCount = algos.filter((a) => a.running).length
 
@@ -527,7 +563,7 @@ export function Algorithms({
           <div>
             <h1>作业方案与算法库</h1>
             <p>
-              系统已按场景自动编排底层机载算法，无需手动逐个启动；选择场景直接进入作业主台。
+              选择建图与规划算法，进入作业主台后手动启动。两页共享同一份方案。
             </p>
           </div>
           <button
@@ -543,46 +579,26 @@ export function Algorithms({
         </div>
 
         <section className="scenarioGrid" aria-label="常用作业方案">
-          <article className="panel scenarioCard primaryCard">
+          <article className="panel scenarioCard primaryCard planCard">
             <div className="algoCardMeta">
-              <span className="pillTag good">主用 · 推荐</span>
-              <span className={'pillStatus ' + (exploreAlgo?.running ? 'ready' : 'idle')}>
-                <i />
-                {exploreAlgo?.running ? '运行中' : '随时可用'}
+              <h3>{job?.running ? '运行中的方案' : '配置作业方案'}</h3>
+              <span className={'pillStatus ' + (blocked ? 'idle' : 'ready')}>
+                <i />{job?.running ? job.phase : blocked ? '待核对' : '已匹配机载目录'}
               </span>
             </div>
-            <h3>未知环境建图与指定点导航</h3>
-            <p>
-              一键拉起实时定位、双雷达自滤波、占据栅格建图与 Nav2 MPPI 规划；点击地图任意位置即可自动规划路径或一键导航前往。
-            </p>
-            <div className="scenarioTags mono">
-              <span>fastlio_live</span>
-              <span>go2w_unknown_explore</span>
-              <span>Nav2 MPPI</span>
-            </div>
-            <button className="primary" onClick={() => onLaunchTask?.('explore')}>
+            <PlanControls />
+            {!legacy && <>
+              <p>{description} {selection.mapper === 'lio_sam' ? 'LIO-SAM 使用独立坐标系，需要轮腿里程计，暂不接导航。' :
+                selection.mapper === 'fastlio_live' ? '实时版可自动拉起雷达和主 IMU。' : '请先启动 XT-16 和机身主 IMU。'}</p>
+              <div className="scenarioTags mono">
+                <span>{selection.mapper}</span>
+                {consumer && <span>{consumer}</span>}
+                <span>{module?.rosTarget || 'ROS 2 Foxy'}</span>
+              </div>
+            </>}
+            {blocked && <div className="planReason">{blocked}</div>}
+            <button className="primary" onClick={onLaunchTask}>
               进入作业主台 <ChevronRight size={15} />
-            </button>
-          </article>
-
-          <article className="panel scenarioCard">
-            <div className="algoCardMeta">
-              <span className="pillTag blue">已知场地</span>
-              <span className={'pillStatus ' + (priorAlgo?.running ? 'ready' : 'idle')}>
-                <i />
-                {priorAlgo?.running ? '运行中' : '随时可用'}
-              </span>
-            </div>
-            <h3>先验地图重定位</h3>
-            <p>
-              面向已测绘的场地，输入初始位姿与航向后执行先验点云配准定位与 Nav2 规划。
-            </p>
-            <div className="scenarioTags mono">
-              <span>fastlio_split</span>
-              <span>隔离 Humble Nav2</span>
-            </div>
-            <button onClick={() => onLaunchTask?.('prior')}>
-              进入先验图主台 <ChevronRight size={15} />
             </button>
           </article>
 
@@ -635,6 +651,18 @@ export function Algorithms({
               ))}
             </div>
             <button
+              className="vscodeBtn"
+              disabled={!feed.conn.connected || feed.conn.offline || Boolean(vscodeBusy)}
+              title={
+                feed.conn.connected
+                  ? '用本机 VS Code Remote-SSH 打开 /home/unitree/go2w_algorithms，便于新增与管理算法'
+                  : '请先连接机器狗'
+              }
+              onClick={() => void openVscode({ scope: 'root' }, '_root')}
+            >
+              <FolderCode size={14} /> {vscodeBusy === '_root' ? '打开中…' : 'VS Code 打开算法库'}
+            </button>
+            <button
               className={'debugToggle ' + (debugMode ? 'active' : '')}
               onClick={() => setDebugMode((v) => !v)}
             >
@@ -663,6 +691,7 @@ export function Algorithms({
               {filteredAlgos.map((a) => {
                 const detail = detailMap[a.id]
                 const isExpanded = expanded === a.id
+                const selected = !legacy && (a.id === selection.mapper || a.id === consumer)
                 const startLabel = a.category === 'record' ? '开始录制' : '启动算法'
                 const stopLabel = a.category === 'record' ? '停止并保存' : '停止算法'
                 return (
@@ -677,6 +706,7 @@ export function Algorithms({
                   >
                     <div className="algoCardMeta">
                       <div className="row wrap" style={{ gap: 5 }}>
+                        {selected && <span className="pillTag blue">当前方案</span>}
                         {a.recommended && <span className="pillTag good">推荐</span>}
                         {a.deprecated && <span className="pillTag muted">旧版</span>}
                         {a.motionControl && <span className="pillTag warn">运动锁定</span>}
@@ -697,7 +727,7 @@ export function Algorithms({
                     </div>
                     <p>{a.description}</p>
                     {a.runtimeDetail && <div className="algoRuntime mono">{a.runtimeDetail}</div>}
-                    <div className="row" style={{ marginTop: 'auto', gap: 6 }}>
+                    <div className="row wrap" style={{ marginTop: 'auto', gap: 6 }}>
                       <button
                         className="subtle"
                         onClick={() => {
@@ -712,13 +742,28 @@ export function Algorithms({
                       >
                         {isExpanded ? '收起详情' : '说明 / 参数 / 日志'}
                       </button>
+                      <button
+                        className="vscodeBtn compact"
+                        disabled={!feed.conn.connected || feed.conn.offline || Boolean(vscodeBusy)}
+                        title={
+                          feed.conn.connected
+                            ? `用本机 VS Code 打开远程目录 ${a.path}`
+                            : '请先连接机器狗'
+                        }
+                        onClick={() =>
+                          void openVscode({ scope: 'algo', id: a.id, target: 'algo' }, `${a.id}:algo`)
+                        }
+                      >
+                        <Code2 size={13} />
+                        {vscodeBusy === `${a.id}:algo` ? '打开中…' : 'VS Code'}
+                      </button>
                       {debugMode ? (
                         a.motionControl ? (
                           <span className="push algoLockHint">涉及底盘控制，静止模式锁定</span>
                         ) : a.canStart || a.running ? (
                           <button
                             className={'push ' + (a.running ? 'danger' : 'primary')}
-                            disabled={busyAlgo === a.id || (locked && !a.running)}
+                            disabled={busyAlgo === a.id || (locked && !a.running) || (mission.locked && ['planning','localization'].includes(a.category))}
                             onClick={() => {
                               setBusyAlgo(a.id)
                               void feed
@@ -746,8 +791,40 @@ export function Algorithms({
                     {isExpanded && (
                       <div className="algoDetail mono">
                         <div className="algoPathRow">
-                          <strong>路径：</strong>
-                          <span>{a.path}</span>
+                          <div className="algoPathText">
+                            <strong>路径：</strong>
+                            <span>{a.path}</span>
+                          </div>
+                          <div className="algoPathActions">
+                            <button
+                              className="vscodeBtn compact"
+                              disabled={!feed.conn.connected || feed.conn.offline || Boolean(vscodeBusy)}
+                              title={`用本机 VS Code 打开远程目录 ${a.path}`}
+                              onClick={() =>
+                                void openVscode(
+                                  { scope: 'algo', id: a.id, target: 'algo' },
+                                  `${a.id}:detail-algo`,
+                                )
+                              }
+                            >
+                              <Code2 size={12} /> 打开目录
+                            </button>
+                            {a.workspacePath && (
+                              <button
+                                className="vscodeBtn compact"
+                                disabled={!feed.conn.connected || feed.conn.offline || Boolean(vscodeBusy)}
+                                title={`用本机 VS Code 打开源码工作空间 ${a.workspacePath}`}
+                                onClick={() =>
+                                  void openVscode(
+                                    { scope: 'algo', id: a.id, target: 'workspace' },
+                                    `${a.id}:workspace`,
+                                  )
+                                }
+                              >
+                                <FolderCode size={12} /> 打开源码工作空间
+                              </button>
+                            )}
+                          </div>
                         </div>
                         <div className="algoTabs row wrap">
                           <button

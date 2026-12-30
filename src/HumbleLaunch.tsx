@@ -1,3 +1,4 @@
+import type { Selection } from './MissionPlan'
 import { useEffect, useRef, useState } from 'react'
 import type { Snapshot } from './ExplorePreview'
 import type { Feed } from './Live'
@@ -6,15 +7,19 @@ export type HumbleJob = {
   running: boolean
   phase: string
   preview?: Snapshot
-  kind: 'explore' | 'start' | 'test' | ''
+  selection?: Selection
+  planVersion?: number
+  kind: 'mapping' | 'patrol' | 'explore' | 'start' | 'test' | ''
   verified: boolean
   blockers: string[]
+  priorSource?: { name: string; floor: number }
   lio: boolean
   clockWarning: boolean
   directory: string
 }
 
 export type HumbleAction =
+  | 'mission'
   | 'status'
   | 'test'
   | 'explore'
@@ -25,17 +30,18 @@ export type HumbleAction =
   | 'cancel'
   | 'estop'
 
-export function useHumbleJob(feed: Feed) {
+export function useHumbleJob(feed?: Feed) {
   const [job, setJob] = useState<HumbleJob>()
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const seq = useRef(0)
-  const host = feed.conn.host
-  const ready = feed.conn.connected
+  const host = feed?.conn.host
+  const ready = !!feed?.conn.connected && !feed.conn.offline
 
   async function runAction(
     action: HumbleAction,
     opts?: {
+      selection?: Selection
       pose?: number[]
       goal?: [number, number, number | null]
       enableMotion?: boolean
@@ -43,7 +49,7 @@ export function useHumbleJob(feed: Feed) {
       quiet?: boolean
     },
   ): Promise<HumbleJob | undefined> {
-    if (!ready) return undefined
+    if (!feed || !ready) return undefined
     const quiet = !!opts?.quiet
     const id = ++seq.current
     if (!quiet) setBusy(true)
@@ -51,6 +57,8 @@ export function useHumbleJob(feed: Feed) {
       let body: Record<string, unknown> | undefined
       if (action === 'status') {
         body = undefined
+      } else if (action === 'mission') {
+        body = { action, ...opts?.selection, pose: opts?.pose }
       } else if (action === 'start') {
         body = { action, pose: opts?.pose }
       } else if (action === 'plan' || action === 'navigate') {
@@ -64,7 +72,14 @@ export function useHumbleJob(feed: Feed) {
       }
       const data = await feed.api<HumbleJob>('/api/humble', body)
       if (id === seq.current) {
-        if (action === 'status' || action === 'test' || action === 'explore' || action === 'start' || action === 'stop') {
+        if (
+          action === 'mission' ||
+          action === 'status' ||
+          action === 'test' ||
+          action === 'explore' ||
+          action === 'start' ||
+          action === 'stop'
+        ) {
           setJob(data)
         }
         setError('')
@@ -97,13 +112,13 @@ export function useHumbleJob(feed: Feed) {
   }, [ready, host])
 
   useEffect(() => {
-    if (!ready || !job?.running || busy) return
-    const timer = setTimeout(
+    if (!ready || busy) return
+    const timer = setInterval(
       () => void runAction('status', { quiet: true }),
-      job.kind === 'explore' ? 15000 : 5000,
+      job?.running ? (job.phase === '正在启动' ? 1800 : 6000) : 12000,
     )
-    return () => clearTimeout(timer)
-  }, [job, busy, ready])
+    return () => clearInterval(timer)
+  }, [job, busy, ready, host])
 
   return { job, error, busy, ready, runAction }
 }

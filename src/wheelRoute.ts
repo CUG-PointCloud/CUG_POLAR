@@ -332,8 +332,9 @@ export function reference(legs: Leg[], route: Route, checkPrior?: Prior) {
     if (!prev || !next) continue
     const d = Math.abs(angle(yaw(q.p, next.p) - yaw(prev.p, q.p)))
     const k = (2 * d) / Math.max(0.0001, distance(prev.p, q.p) + distance(q.p, next.p))
+    const baseCap = k > 1.25 ? 0.1 : q.clear < 0.45 ? 0.12 : 0.2
     q.speed = Math.min(
-      q.clear < 0.45 ? 0.12 : 0.2,
+      baseCap,
       0.2 / (1 + 0.55 * k),
       0.2 / (k || 1e-9),
       Math.sqrt(0.06 / (k || 1e-9)),
@@ -382,6 +383,22 @@ export function routeReview(route: Route, prior?: Prior, checkPrior?: Prior) {
   const interrupted = plan.legs.find((l) => l.error)
   const conflict = ref.find((q) => q.warning)
   const sharp = plan.quality.peak > 1.25
+  const tightTurn = sharp && plan.quality.peak <= 3.8
+  const tooSharp = plan.quality.peak > 3.8
+  const execReason = interrupted
+    ? '路线未连通'
+    : !ref.length
+      ? '请设置点位'
+      : active.hasProjection && route.projected && conflict
+        ? '三维投影净空不足'
+        : !route.projected && ref.some((q) => clearance(active, q.p, q.p, route.margin + 0.005) < route.margin)
+          ? '二维净空不足'
+          : plan.quality.reversals
+            ? '存在折返'
+            : tooSharp
+              ? '转弯过急'
+              : ''
+  const canExecute = !execReason
   const reason = interrupted
     ? '路线未连通'
     : !ref.length
@@ -399,7 +416,7 @@ export function routeReview(route: Route, prior?: Prior, checkPrior?: Prior) {
               : active.hasProjection && !route.projected
                 ? '仅二维对照'
                 : ''
-  return { ...plan, ref, interrupted, conflict, reason }
+  return { ...plan, ref, interrupted, conflict, reason, tightTurn, canExecute, execReason }
 }
 
 // Constant segment acceleration, shortest-angle interpolation across +/- pi.

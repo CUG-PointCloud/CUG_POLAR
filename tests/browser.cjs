@@ -96,6 +96,7 @@ const path = require('path'),
         .split('\n').length > 10,
     )
     await snap('user-map')
+    await click('地图管理')
     await click('同步回放')
     await page.getByText('DEMO-OFFICE-01').click()
     await page.getByText('00:14 · IMU 抖动').click()

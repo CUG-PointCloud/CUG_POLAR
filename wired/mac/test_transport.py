@@ -48,6 +48,16 @@ class TransportProtocolTest(unittest.TestCase):
         bad_len = b"G2WB" + struct.pack("<BI", 1, viewer.MAX_G2WB_PAYLOAD + 1)
         self.assertIsNone(viewer.decode_g2wb_header(bad_len))
 
+    def test_prefers_cpp_bridge_from_go2w_algorithms(self):
+        # 即使存在停订通道，也应默认启用 C++17 桥梁而非退回 Python
+        self.assertTrue(viewer.should_use_cpp_bridge(True, force_python=False))
+        self.assertFalse(viewer.should_use_cpp_bridge(True, force_python=True))
+        self.assertFalse(viewer.should_use_cpp_bridge(False, force_python=False))
+        cmd = viewer.build_cpp_bridge_remote_cmd('export GO2W_DISABLED=\'["cloud","radar"]\'\n')
+        self.assertIn("$HOME/go2w_algorithms/tools/go2w_fast_bridge/run.sh", cmd)
+        self.assertIn("GO2W_DISABLED", cmd)
+        self.assertIn(">/dev/null 2>&1", cmd)
+
 
 if __name__ == "__main__":
     unittest.main()

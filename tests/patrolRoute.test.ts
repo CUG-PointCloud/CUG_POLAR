@@ -51,10 +51,20 @@ test('permutation optimization preserves the starting position, last inspection 
   assert.ok(routeReview(next).quality.length < routeReview(mixed).quality.length)
   assert.deepEqual(optimizeOrder(getPrior(true), next), next)
 })
-test('blocked projections, backtracks and duplicated points cannot get a verified trajectory', () => {
+test('blocked routes, backtracks and duplicated points cannot get a verified trajectory', () => {
   assert.ok(routeReview({ ...corridor, closed: true }).reason)
   assert.ok(routeReview({ ...corridor, sites: [corridor.sites[0], corridor.sites[0]] }).reason)
-  assert.ok(routeReview({ ...ring, projected: true }).interrupted)
+  // 真实碰撞高度切片后，三维大环线本身连通且零冲突
+  const r3 = routeReview({ ...ring, projected: true })
+  assert.equal(r3.interrupted, undefined)
+  assert.equal(r3.reason, '')
+  // 跨越未知区的目标必须被拦截
+  assert.ok(
+    routeReview({
+      ...corridor,
+      sites: [corridor.sites[0], { x: 0, y: -30, yaw: 0, name: '未知区' }],
+    }).interrupted,
+  )
   const r = routeReview(ring)
   assert.ok(r.reason && r.conflict)
   assert.equal(r.legs.length, 5)
@@ -215,4 +225,75 @@ test('map import rejects corrupt headers and invalid YAML thresholds', () => {
   assert.throws(() =>
     parsePgmBytes(valid, 'bad_thresh.pgm', 'occupied_thresh: 0.2\nfree_thresh: 0.8\n'),
   )
+})
+
+test('R2 room starts can exit through doorways to corridor at 0.22m margin', () => {
+  const p2d = getPrior(false)
+  const p3d = getPrior(true)
+  for (const start of [
+    { x: 0.1, y: 0.0, yaw: 0, name: '房间起点A' },
+    { x: 0.4, y: 2.5, yaw: 0, name: '房间起点B' },
+  ]) {
+    const route: Route = {
+      margin: 0.22,
+      closed: false,
+      projected: false,
+      sites: [start, { x: -8.0, y: 0.8, yaw: 0, name: '主走廊' }],
+    }
+    const r2d = routeReview(route, p2d, p2d)
+    assert.equal(r2d.interrupted, undefined, `${start.name} 2D interrupted`)
+    assert.equal(r2d.canExecute, true, `${start.name} 2D execReason=${r2d.execReason}`)
+    assert.equal(r2d.execReason, '')
+    const parsed = parseRoute({ ...route, map: MAP_ID }, p2d)
+    assert.equal(parsed.margin, 0.22)
+    const r3d = routeReview({ ...route, projected: true }, p3d, p3d)
+    assert.ok(r3d.interrupted === undefined, `${start.name} 3D interrupted`)
+    assert.equal(r3d.canExecute, true, `${start.name} 3D execReason=${r3d.execReason}`)
+  }
+})
+
+test('ring with projected 3D check is directly executable and PCD import retains 3D priorPoints', () => {
+  const r3 = routeReview({ ...ring, projected: true })
+  assert.equal(r3.canExecute, true)
+  assert.equal(r3.reason, '')
+  assert.ok(referenceCsv(r3.ref).split('\n').length === r3.ref.length + 1)
+
+  const pts: string[] = []
+  for (let x = 0; x <= 6; x += 0.25) {
+    for (let y = 0; y <= 3; y += 0.25) {
+      pts.push(`${x.toFixed(2)} ${y.toFixed(2)} 0.00`)
+      if (y === 0 || y >= 2.9) pts.push(`${x.toFixed(2)} ${y.toFixed(2)} 0.70`)
+    }
+  }
+  const pcd = [
+    '# .PCD v0.7',
+    'VERSION 0.7',
+    'FIELDS x y z',
+    'SIZE 4 4 4',
+    'TYPE F F F',
+    'COUNT 1 1 1',
+    `WIDTH ${pts.length}`,
+    'HEIGHT 1',
+    'VIEWPOINT 0 0 0 1 0 0 0',
+    `POINTS ${pts.length}`,
+    'DATA ascii',
+    ...pts,
+  ].join('\n')
+  const loaded = parsePcdBuffer(new TextEncoder().encode(pcd).buffer, 'room.pcd')
+  assert.ok(loaded.prior.priorPoints && loaded.prior.priorPoints.length >= 300)
+
+  const p2d = getPrior(false)
+  const narrow: Route = {
+    margin: 0.22,
+    closed: false,
+    projected: false,
+    sites: [
+      { x: 0.1, y: 0.0, yaw: 0, name: '房间起点A' },
+      { x: -8.0, y: 0.8, yaw: 0, name: '主走廊' },
+    ],
+  }
+  const rn = routeReview(narrow, p2d, p2d)
+  assert.equal(rn.canExecute, true)
+  assert.ok(rn.ref.length > 10)
+  assert.ok(referenceCsv(rn.ref).split('\n').length === rn.ref.length + 1)
 })

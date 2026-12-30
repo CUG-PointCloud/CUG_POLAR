@@ -180,11 +180,7 @@ export function parseGrayscaleGrid(
   return buildFromGrayscale(gray, width, height, name, yamlText)
 }
 
-export function parsePgmBytes(
-  data: Uint8Array,
-  name: string,
-  yamlText?: string,
-): ImportedPatrolMap {
+export function parsePgmBytes(data: Uint8Array, name: string, yamlText?: string): ImportedPatrolMap {
   let i = 0
   let hintResolution: number | undefined
   const dec = new TextDecoder()
@@ -239,7 +235,8 @@ export function parsePgmBytes(
   return buildFromGrayscale(gray, width, height, name, yamlText, hintResolution)
 }
 
-export function parsePcdBuffer(buffer: ArrayBuffer, name: string): ImportedPatrolMap {
+export function decodePcd(buffer: ArrayBuffer) {
+  check(buffer.byteLength <= MAX_FILE_BYTES, '文件超过 128 MB')
   const head = new TextDecoder('latin1').decode(buffer.slice(0, 16384))
   const data = /^DATA[ \t]+(binary|ascii)[ \t]*\r?\n/im.exec(head)
   check(data, '支持 ASCII 或未压缩 binary 的 PCD 文件')
@@ -320,6 +317,19 @@ export function parsePcdBuffer(buffer: ArrayBuffer, name: string): ImportedPatro
     check(n === count, 'PCD 点数和头部声明不符')
   }
   check(j > 0, 'PCD 没有有效点')
+  return { pts: pts.subarray(0, j), minX, maxX, minY, maxY }
+}
+
+export function parsePcdBuffer(buffer: ArrayBuffer, name: string): ImportedPatrolMap {
+  return projectCloud(decodePcd(buffer), name)
+}
+
+export function projectCloud(
+  { pts, minX, maxX, minY, maxY }: ReturnType<typeof decodePcd>,
+  name: string,
+  floorOverride?: number,
+): ImportedPatrolMap {
+  const j = pts.length
 
   const resolution = 0.1
   const width = Math.ceil((maxX - minX) / resolution) + 1
@@ -330,7 +340,10 @@ export function parsePcdBuffer(buffer: ArrayBuffer, name: string): ImportedPatro
   const sample: number[] = []
   const step = Math.max(1, Math.ceil(j / 30000))
   for (let k = 2; k < j; k += 3 * step) sample.push(pts[k])
-  const floor = sample.sort((a, b) => a - b)[Math.floor(sample.length * 0.02)]
+  const floor = floorOverride ?? sample.sort((a, b) => a - b)[Math.floor(sample.length * 0.02)]
+  // 同步以 0.15 m 体素下采样保留 3D 点云（Z 轴相对地面归零），供机载 Open3D ICP 精配准
+  const voxSize = 0.15
+  const voxMap = new Map<string, [number, number, number, number]>()
   for (let k = 0; k < j; k += 3) {
     const u = Math.round((pts[k] - minX) / resolution)
     const v = height - 1 - Math.round((pts[k + 1] - minY) / resolution)
@@ -338,6 +351,29 @@ export function parsePcdBuffer(buffer: ArrayBuffer, name: string): ImportedPatro
     const z = pts[k + 2] - floor
     if (z > 0.14 && z < 1.4) grid[index] = 0
     else if (Math.abs(z) <= 0.14 && grid[index] !== 0) grid[index] = 254
+    if (z >= -0.15 && z <= 2.0 && voxMap.size < 45000) {
+      const ix = Math.floor(pts[k] / voxSize)
+      const iy = Math.floor(pts[k + 1] / voxSize)
+      const iz = Math.floor(z / voxSize)
+      const key = `${ix},${iy},${iz}`
+      const acc = voxMap.get(key)
+      if (!acc) voxMap.set(key, [pts[k], pts[k + 1], z, 1])
+      else {
+        acc[0] += pts[k]
+        acc[1] += pts[k + 1]
+        acc[2] += z
+        acc[3] += 1
+      }
+    }
+  }
+  const pcdCount = Math.min(40000, voxMap.size)
+  const priorPoints = new Float32Array(pcdCount * 3)
+  let pi = 0
+  for (const acc of voxMap.values()) {
+    if (pi >= pcdCount * 3) break
+    priorPoints[pi++] = acc[0] / acc[3]
+    priorPoints[pi++] = acc[1] / acc[3]
+    priorPoints[pi++] = acc[2] / acc[3]
   }
 
   // 对稀疏地面做 3.5 格近邻填充
@@ -364,6 +400,7 @@ export function parsePcdBuffer(buffer: ArrayBuffer, name: string): ImportedPatro
     yaw: 0,
     grid,
     hasProjection: false,
+    priorPoints: pcdCount >= 100 ? priorPoints : undefined,
   })
   return {
     prior,
@@ -433,10 +470,7 @@ export async function loadPatrolMap(files: File[]): Promise<ImportedPatrolMap> {
   }
 
   const mapFile = mapFiles[0]
-  check(
-    mapFile.size > 0 && mapFile.size <= MAX_FILE_BYTES,
-    '请导入 128 MiB 以内的非空地图文件',
-  )
+  check(mapFile.size > 0 && mapFile.size <= MAX_FILE_BYTES, '请导入 128 MiB 以内的非空地图文件')
   const yamlFile = yamlFiles[0]
   let yamlText: string | undefined
   if (yamlFile) {
