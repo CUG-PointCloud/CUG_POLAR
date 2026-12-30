@@ -5,7 +5,7 @@ ROBOT_USER="${GO2W_USER:-unitree}"
 ROBOT_HOST="${GO2W_HOST:-192.168.123.18}"
 ROBOT="${ROBOT_USER}@${ROBOT_HOST}"
 
-echo "=== Go2-W Mac 一键配置环境与免密 SSH ==="
+echo "=== POLAR Mac 一键配置环境与免密 SSH ==="
 source ./wired/mac/network.sh
 
 if ! /sbin/ping -c 1 -W 1000 "$ROBOT_HOST" >/dev/null 2>&1; then

@@ -2,7 +2,7 @@
 $cfg = Get-Go2WConfig
 $root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 
-Write-Host "=== Go2-W Windows 一键配置环境与免密 SSH ===" -ForegroundColor Cyan
+Write-Host "=== POLAR Windows 一键配置环境与免密 SSH ===" -ForegroundColor Cyan
 
 # 1. 检查 Python 3
 $py = Find-RealPython

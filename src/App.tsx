@@ -55,12 +55,13 @@ import { useWirelessDiscovery } from './useWirelessDiscovery'
 import { Stage } from './Stage'
 import { Vision, Body, Imu, Select } from './Instruments'
 import { Hardware, Algorithms, type Revision } from './Settings'
-import logoLight from './assets/logo-cug-light.png'
-import logoDark from './assets/logo-cug-dark.png'
+import { Brand } from './Brand'
 import { Mission } from './Mission'
 import { Recorder, Replay, Exports, hzFor, makeDemo, type Capture } from './Archive'
 import { saveArchive, listArchives, stats, demoSample, type Archive } from './data'
-import { alignSensorCloud, shiftCloudToOrigin } from './data/odom'
+import { alignSensorCloud } from './data/odom'
+import { BagLibrary } from './BagLibrary'
+import { BagReplay } from './BagReplay'
 
 const icons = [PlugZap, Activity, SlidersHorizontal, Compass, MapIcon,PatrolIcon]
 const deviceModes = {
@@ -73,7 +74,7 @@ const deviceModes = {
 const localRevision = { config: defaults, date: '初始值', version: 'V1.0' }
 const ts = (time: number) => new Date(time).toLocaleTimeString('zh-CN', { hour12: false })
 export default function App({ link, feed }: { link: Link; feed?: Feed }) {
-  const [cloudSrc, setCloudSrc] = useState<'xt' | 'near' | 'map'>('xt')
+  const [manualSource, setCloudSrc] = useState<'xt' | 'near' | 'map'>()
   const [healthMapMode, setHealthMapMode] = useState<'3d' | '2d'>('3d')
   const [zoom, enlarge] = useState<'image' | 'depth'>()
   const [motionUnlocked, setMotionUnlocked] = useState(false)
@@ -81,7 +82,6 @@ export default function App({ link, feed }: { link: Link; feed?: Feed }) {
   const [teleopOpen, setTeleopOpen] = useState(false)
   const [sensorOpen, setSensorOpen] = useState(false)
   const realtime = !!feed || link.nativeLive
-  const near = cloudSrc === 'near'
   const [, setFeedRev] = useState(0)
   useEffect(() => {
     if (!feed) return
@@ -109,7 +109,7 @@ export default function App({ link, feed }: { link: Link; feed?: Feed }) {
   const wirelessText = pending ? '正在连接机器狗…' : wireless.message
   const [page, go] = useState<Page>(() => {
       if(location.hash==='#patrol')return 5
-      if (location.hash === '#maps' || location.hash === '#replay') return 4
+      if (['#maps', '#replay', '#analysis'].includes(location.hash)) return 4
       if (!feed) return 1
       if (location.hash === '#mission') return 3
       if (location.hash === '#algorithms') return 2
@@ -121,9 +121,24 @@ export default function App({ link, feed }: { link: Link; feed?: Feed }) {
     [origin] = useState(now - 5100),
     [light, theme] = useState(() => load('theme.v2', true)),
     [full, expand] = useState(false)
-  const [replayView, showReplay] = useState(location.hash === '#replay')
+  const [replayView, showReplay] = useState(location.hash === '#replay' || location.hash === '#analysis')
+  const [localPlayback, localMode] = useState(!feed || location.hash === '#analysis')
+  const [archiveMode, showArchive] = useState(false)
+  const [bagId, selectBag] = useState('')
   const [customMap, setCustomMap] = useState<Prior>()
-  const missionPlan = useMissionPlan(page === 2 || page === 3 || (page === 4 && !replayView) ? feed : undefined)
+  const missionPlan = useMissionPlan(
+    page === 1 || page === 2 || page === 3 || (page === 4 && !replayView) ? feed : undefined,
+    page === 1 || page === 3,
+  )
+  const world = missionPlan.view
+  const cloudSrc = manualSource ?? (world.mapping ? 'map' : 'xt')
+  const near = cloudSrc === 'near'
+  const showingMap = !!feed && cloudSrc === 'map'
+  const healthPoints = useMemo(() => {
+    if (page !== 1 || !realtime || showingMap) return link.cloud
+    return near ? alignSensorCloud(link.nearCloud ?? new Float32Array(), 'near')
+      : alignSensorCloud(link.cloud, 'xt')
+  }, [page, realtime, showingMap, near, link.nearCloud, link.cloud])
   const [revisions, history] = useState<Revision[]>(() => load('revisions', [localRevision]))
   const [draft, propose] = useState<Plan>(() =>
       feed
@@ -178,6 +193,12 @@ export default function App({ link, feed }: { link: Link; feed?: Feed }) {
   const elapsed = isDemo ? (capture ? (now - capture.start) / 1000 : 0) : (snap?.elapsed ?? 0)
   const locked = busy || !online || halt || (!isDemo && link.mode !== 'wired')
   const playback = page === 4 && replayView
+  useEffect(() => {
+    if (playback) {
+      setTeleopOpen(false)
+      setSensorOpen(false)
+    }
+  }, [playback])
   link.replay = playback
   link.blocked = halt
   const recording = active && (isDemo ? !job || job.record : snap?.recording)
@@ -247,7 +268,11 @@ export default function App({ link, feed }: { link: Link; feed?: Feed }) {
     clear.current = setTimeout(() => notice(''), 3000)
   }
   function navigate(next: Page, archiveView = false) {
-    if (next === 4) showReplay(archiveView)
+    if (next === 1 && page !== 1) setCloudSrc(undefined)
+    if (next === 4) {
+      showReplay(archiveView)
+      if (archiveView) { localMode(true); showArchive(true) }
+    }
     if (next === 3 && !feed && !actual) {
       next = 2
       say('请先确认本次作业方案')
@@ -453,14 +478,7 @@ export default function App({ link, feed }: { link: Link; feed?: Feed }) {
       }
     >
       <header>
-        <div className="logo">
-          <img
-            className="brandLogo"
-            src={light ? logoLight : logoDark}
-            alt="CUG-GeoSurveyor"
-            draggable={false}
-          />
-        </div>
+        <Brand light={light} />
         <nav>
           {names.map((n, i) => {
             const Icon = icons[i]
@@ -565,6 +583,7 @@ export default function App({ link, feed }: { link: Link; feed?: Feed }) {
         {(feed||host||link.mode==='wired'||link.mode==='campus')&&<button className="subtle" onClick={()=>modal('subscriptions')}><SlidersHorizontal size={16}/>数据订阅</button>}
         <button
           className={'subtle teleopBtn ' + (sensorOpen ? 'active' : '')}
+          disabled={playback}
           aria-pressed={sensorOpen}
           title="打开传感器启停控制面板（XT-16 / 335L / SLAM 主 IMU / 轮腿里程计）"
           onClick={() => setSensorOpen((v) => !v)}
@@ -573,6 +592,7 @@ export default function App({ link, feed }: { link: Link; feed?: Feed }) {
         </button>
         <button
           className={'subtle teleopBtn ' + (teleopOpen ? 'active' : '')}
+          disabled={playback}
           aria-pressed={teleopOpen}
           title="打开手动控制（WASD / 方向键 / 电子摇杆）"
           onClick={() => setTeleopOpen((v) => !v)}
@@ -653,7 +673,7 @@ export default function App({ link, feed }: { link: Link; feed?: Feed }) {
           {ts(stamp)}
         </span>
       </div>
-      {warnings && (
+      {!playback && warnings && (
         <div className="banner">
           <TriangleAlert />
           {warnings}
@@ -688,7 +708,16 @@ export default function App({ link, feed }: { link: Link; feed?: Feed }) {
       )}
       {page === 4 && <div className="mapTabs">
         <button aria-pressed={!playback} onClick={() => showReplay(false)}>地图与点云</button>
-        <button aria-pressed={playback} onClick={() => showReplay(true)}>同步回放</button>
+        <button aria-pressed={playback && (!feed || !localPlayback)} onClick={() => {
+          localMode(!feed)
+          showReplay(true)
+        }}>同步回放</button>
+        {feed && <button aria-pressed={playback && localPlayback && !archiveMode} onClick={()=>{
+          localMode(true)
+          showReplay(true)
+          showArchive(false)
+        }}>建图成果分析</button>}
+        {feed && playback && localPlayback && <button className="push" aria-pressed={archiveMode} onClick={()=>showArchive(true)}>本机归档</button>}
       </div>}
       <main key={page}>
         {page === 0 && (
@@ -726,55 +755,17 @@ export default function App({ link, feed }: { link: Link; feed?: Feed }) {
                   ...defaultLayers,
                   near: !realtime && config.body.observe,
                   path: !realtime || cloudSrc === 'map',
-                  compare: realtime && cloudSrc === 'map' && !!feed?.wheelPath.length,
+                  compare: showingMap && !!world.compare?.length,
                 }}
-                cloud={
-                  isDemo
-                    ? undefined
-                    : realtime && cloudSrc === 'map'
-                      ? (() => {
-                          const rawMap = feed?.map3d.length
-                            ? feed.map3d
-                            : feed?.reg.length
-                              ? feed.reg
-                              : undefined
-                          if (!rawMap) return alignSensorCloud(link.cloud, 'xt')
-                          return feed?.ekfOrigin
-                            ? shiftCloudToOrigin(rawMap, feed.ekfOrigin.x, feed.ekfOrigin.y, 0.45)
-                            : rawMap
-                        })()
-                      : realtime && near
-                        ? alignSensorCloud(link.nearCloud ?? new Float32Array(0), 'near')
-                        : realtime
-                          ? alignSensorCloud(link.cloud, 'xt')
-                          : link.cloud
-                }
-                grid2d={feed?.map2d}
-                liveTrail={realtime && cloudSrc !== 'map' ? undefined : feed?.ekfPath}
-                compareTrail={realtime && cloudSrc !== 'map' ? undefined : feed?.wheelPath}
-                route={realtime && cloudSrc !== 'map' ? undefined : feed?.plannedPath}
+                cloud={isDemo ? undefined : showingMap ? world.cloud : healthPoints}
+                grid2d={showingMap ? world.grid : undefined}
+                liveTrail={showingMap ? world.trail : undefined}
+                compareTrail={showingMap ? world.compare : undefined}
+                route={showingMap ? world.route : undefined}
                 cmdVel={feed?.cmdVel}
                 nearCloud={realtime ? undefined : link.nearCloud}
-                pose={
-                  feed
-                    ? realtime && cloudSrc !== 'map'
-                      ? { x: 0, y: 0 }
-                      : feed.ekfOdom
-                        ? { x: feed.ekfOdom.x, y: feed.ekfOdom.y }
-                        : feed.wheelOdom
-                          ? { x: feed.wheelOdom.x, y: feed.wheelOdom.y }
-                          : { x: 0, y: 0 }
-                    : link.track
-                      ? link.position
-                      : undefined
-                }
-                yaw={
-                  feed
-                    ? realtime && cloudSrc !== 'map'
-                      ? 0
-                      : (feed.ekfOdom?.yaw ?? feed.wheelOdom?.yaw ?? 0)
-                    : undefined
-                }
+                pose={showingMap ? world.pose : feed ? { x: 0, y: 0 } : link.track ? link.position : undefined}
+                yaw={showingMap ? world.yaw : feed ? 0 : undefined}
                 title={
                   realtime
                     ? cloudSrc === 'map'
@@ -791,9 +782,9 @@ export default function App({ link, feed }: { link: Link; feed?: Feed }) {
                 subtitle={
                   realtime
                     ? cloudSrc === 'map'
-                      ? feed?.map3dSource === 'octomap'
-                        ? '/octomap_occupied_markers'
-                        : '/cloud_registered'
+                      ? world.locked ? '探索建图 · 匹配点云'
+                        : !world.cloud.length ? '等待配准点云'
+                        : feed?.map3dSource === 'octomap' ? '/octomap_occupied_markers' : '/cloud_registered'
                       : near
                         ? feeds.cloud
                         : feeds.xt
@@ -813,17 +804,16 @@ export default function App({ link, feed }: { link: Link; feed?: Feed }) {
                   </div>
                 ) : (
                   <div className="legend" style={realtime ? { pointerEvents: 'auto' } : undefined}>
+                    {showingMap && (
+                      <span className={'healthMapPosition mono' + (world.live ? '' : ' warn')}>
+                        {world.pose ? `${world.live ? '实时' : '上次定位'} · X ${world.pose.x.toFixed(2)} · Y ${world.pose.y.toFixed(2)} m · ${(world.yaw * 180 / Math.PI).toFixed(1)}°` : '等待建图定位'}
+                      </span>
+                    )}
                     {realtime && (
                       <>
-                        <button
-                          onClick={() => setCloudSrc(cloudSrc === 'xt' ? (feed?.isEnabled('cloud')?'near':'map') : cloudSrc === 'near' ? 'map' : 'xt')}
-                        >
-                          {cloudSrc === 'xt'
-                            ? (feed?.isEnabled('cloud')?'切换原厂雷达':'切换建图点云')
-                            : cloudSrc === 'near'
-                              ? '切换建图点云'
-                              : '切换 XT-16'}
-                        </button>
+                        {cloudSrc !== 'xt' && <button onClick={() => setCloudSrc('xt')}>切换 XT-16</button>}
+                        {!near && feed?.isEnabled('cloud') && <button onClick={() => setCloudSrc('near')}>切换原厂雷达</button>}
+                        {feed && !showingMap && <button onClick={() => setCloudSrc('map')}>切换建图点云</button>}
                       </>
                     )}
                     <span>{isDemo ? '高度' : '相对高度'}</span>
@@ -1102,7 +1092,10 @@ export default function App({ link, feed }: { link: Link; feed?: Feed }) {
             }}
           />
         )}
-        {playback && (
+        {playback && feed && (!localPlayback || !archiveMode) && (
+          <BagReplay analysis={localPlayback} key={feed.conn.connected ? feed.conn.host : 'offline'} feed={feed} light={light} preferred={bagId} onPick={selectBag}/>
+        )}
+        {playback && ((localPlayback && archiveMode) || !feed) && (
           <Replay
             all={all}
             current={current}
@@ -1591,14 +1584,22 @@ export default function App({ link, feed }: { link: Link; feed?: Feed }) {
           </section>
         </div>
       )}
+      {missionPlan.bagSession !== undefined && (
+        <BagLibrary preferredSession={missionPlan.bagSession} onReplay={(id)=>{
+          missionPlan.showBags(undefined)
+          selectBag(id)
+          navigate(4,true)
+          localMode(false)
+        }} onClose={() => missionPlan.showBags(undefined)} />
+      )}
       <SensorControl
-        open={sensorOpen}
+        open={sensorOpen && !playback}
         onClose={() => setSensorOpen(false)}
         feed={feed}
         msg={say}
       />
       <TeleopPad
-        open={teleopOpen}
+        open={teleopOpen && !playback}
         onClose={() => setTeleopOpen(false)}
         feed={feed}
         halt={halt}

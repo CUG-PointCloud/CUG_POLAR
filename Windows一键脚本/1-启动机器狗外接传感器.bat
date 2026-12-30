@@ -1,3 +1,4 @@
+﻿@rem UTF-8 2>nul
 @echo off
 chcp 65001 >nul
 setlocal

@@ -2,9 +2,14 @@
 // The public .foxe goes through IdbExtensionLoader's own decompression and activation.
 (async () => {
   "use strict";
+  // Keep the file name supplied by Lichtblick when the active source changes.
+  const title = document.querySelector('title');
+  if (title) new MutationObserver(() => {
+    if (!document.title.startsWith('POLAR · ')) document.title = 'POLAR · ' + document.title;
+  }).observe(title, { childList: true, characterData: true, subtree: true });
   const setup = await fetch("go2w.json").then(response => response.json());
   const { info, sha256, entry } = setup;
-  const panel = info.qualifiedName + ".Go2-W Survey!go2w";
+  const panel = info.qualifiedName + ".POLAR!go2w";
   globalThis.LICHTBLICK_SUITE_DEFAULT_LAYOUT = {
     configById: { [panel]: {} },
     layout: panel,
@@ -78,6 +83,6 @@
   document.head.append(script);
 })().catch(error => {
   const root = document.getElementById("root");
-  root.textContent = "Go2-W 扩展加载失败。请确认已解压全部文件，浏览器允许本地存储。 " + error.message;
+  root.textContent = "POLAR 扩展加载失败。请确认已解压全部文件，浏览器允许本地存储。 " + error.message;
   root.style.cssText = "padding: 24px; font: 15px system-ui; color: #d2e8ff; background: #101b29";
 });

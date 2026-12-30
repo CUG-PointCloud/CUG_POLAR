@@ -25,6 +25,7 @@ import {
   Play,
   Square,
   Disc,
+  FolderOpen,
   Wrench,
   Power,
   Code2,
@@ -615,8 +616,9 @@ export function Algorithms({
               与建图或导航任务并行记录雷达、相机与里程计数据，生成单个标准化回放包供离线复现和算法调优。
             </p>
             <div className="scenarioTags mono">
-              <span>record/single_bag_record</span>
+              <span title="机载存储根目录">/home/unitree/go2w_data/sessions</span>
             </div>
+            <div className="row wrap recordingActions">
             <button
               className={recAlgo?.running ? 'danger' : ''}
               disabled={!feed.conn.connected || !recAlgo || busyAlgo === 'single_bag_record'}
@@ -625,7 +627,10 @@ export function Algorithms({
                 setBusyAlgo('single_bag_record')
                 void feed
                   .algoAction('single_bag_record', recAlgo.running ? 'stop' : 'start')
-                  .then((r) => msg?.(r.message || (recAlgo.running ? '已停止并保存录包' : '已开始同步录包')))
+                  .then((r) => {
+                    msg?.(r.message || (recAlgo.running ? '已停止并保存录包' : '已开始同步录包'))
+                    if (recAlgo.running) mission.openSavedBag()
+                  })
                   .catch((e) => msg?.(String(e)))
                   .finally(() => setBusyAlgo(''))
               }}
@@ -633,6 +638,10 @@ export function Algorithms({
               <Disc size={15} />
               {recAlgo?.running ? '停止并保存' : '开始同步录包'}
             </button>
+            <button disabled={!feed.conn.connected || feed.conn.offline} onClick={() => mission.showBags('')}>
+              <FolderOpen size={15} /> 录包管理
+            </button>
+            </div>
           </article>
         </section>
 
@@ -770,6 +779,7 @@ export function Algorithms({
                                 .algoAction(a.id, a.running ? 'stop' : 'start')
                                 .then((r) => {
                                   msg?.(r.message || '操作已完成')
+                                  if (a.id === 'single_bag_record' && a.running) mission.openSavedBag()
                                   if (isExpanded) void loadDetail(a.id, true)
                                 })
                                 .catch((e) => msg?.(String(e)))

@@ -4,13 +4,14 @@ import App from './App'
 import { Feed, Live } from './Live'
 import { Link } from './link'
 import styles from './style.css'
+import bagStyles from './bagLibrary.css'
 function mount(target: HTMLElement, context?: PanelExtensionContext) {
   const frame = document.createElement('div')
   frame.style.cssText = 'height:100%;width:100%;min-height:0;overflow:hidden;'
   target.appendChild(frame)
   const shadow = frame.attachShadow({ mode: 'open' })
   const style = document.createElement('style')
-  style.textContent = styles
+  style.textContent = styles + '\n' + bagStyles
   const host = document.createElement('div')
   host.style.cssText = 'height:100%;overflow:auto;container-type:inline-size;'
   shadow.append(style, host)
@@ -33,7 +34,7 @@ function mount(target: HTMLElement, context?: PanelExtensionContext) {
 }
 export function activate(ctx: ExtensionContext) {
   ctx.registerPanel({
-    name: 'Go2-W Survey',
+    name: 'POLAR',
     initPanel: (context) => mount(context.panelElement, context),
   })
 }

@@ -1,4 +1,4 @@
-"""Go2-W 本地应用服务（macOS / Windows / Linux 跨平台）。
+"""POLAR 本地应用服务（macOS / Windows / Linux 跨平台）。
 
 升级特性：
 - 启动即监听 http://127.0.0.1:8776/ 并打开浏览器，不阻塞等待 SSH；
@@ -1136,9 +1136,45 @@ def connection_info():
         "offline": OFFLINE,
         "missionPlans": True,
         "mapLibrary": True,
+        "bagLibrary": True,
+        "bagReplay": True,
+        "mappingAnalysis": True,
         "humbleOnly": os.environ.get("GO2W_SHOW_HUMBLE") == "1",
         **transport_info(),
     }
+
+
+# Scrubbing may cancel a browser request while the SSH child is still reading.
+# Keep replay traffic bounded and independent of the command/teleop locks.
+bag_readers = threading.BoundedSemaphore(2)
+
+
+def run_bags(action, bag_id="", block=None):
+    """Index and read on the robot. The browser cannot supply a remote path."""
+    if action not in ("list", "locate", "window", "analysis"):
+        raise ValueError("未知录包操作")
+    if not state["connected"] or not state["batchOk"]:
+        raise ValueError("请先连接机器狗")
+    if action == "window" and (type(block) is not int or not 0 <= block <= 1000000 or not bag_id):
+        raise ValueError("请指定有效的录包和时间段")
+    if not isinstance(bag_id, str) or (bag_id and not re.fullmatch(r"[0-9a-f]{64}", bag_id)):
+        raise ValueError("录包编号无效，请刷新列表")
+    script = (HERE / "robot_bags.py").read_bytes()
+    if action == "analysis":
+        if not bag_id:
+            raise ValueError("请指定机载录包")
+        script = (HERE / "mapping_result.py").read_bytes() + b"\n" + script
+    bootstrap = "import sys;exec(compile(sys.stdin.buffer.read(%d),'robot_bags.py','exec'))" % len(script)
+    cmd = base_ssh_cmd(batch=True) + [target_str(), "python3 -B -c " + shlex.quote(bootstrap) + " " + action]
+    proc = subprocess.run(cmd, input=script + json.dumps({"id": bag_id, "block": block}).encode(),
+                          capture_output=True, timeout={"analysis": 140, "window": 60}.get(action, 22))
+    try:
+        result = json.loads(proc.stdout)
+    except (ValueError, UnicodeError):
+        raise RuntimeError("无法读取机载录包，请检查连接和机载 Python 环境")
+    if not isinstance(result, dict) or proc.returncode or result.get("ok") is not True:
+        raise ValueError(result.get("error", "读取录包失败") if isinstance(result, dict) else "录包信息无效")
+    return result
 
 
 def run_maps(action, data):
@@ -2028,6 +2064,24 @@ PYREAD"""
                 return self._send_json(400, {"ok":False, "error":str(exc)})
         if OFFLINE:
             return self._send_json(403, {"ok":False,"error":"离线工作台未连接机器狗"})
+        if self.path in ("/api/bags/window", "/api/bags/analysis"):
+            try:
+                with bag_readers:
+                    window = run_bags(self.path.rsplit("/", 1)[1], data.get("id"), data.get("block"))
+                return self._send_json(200, window)
+            except (BrokenPipeError, ConnectionResetError):
+                return
+            except subprocess.TimeoutExpired:
+                return self._send_json(504, {"ok": False, "error": "读取录包超时，请检查无线连接并重试"})
+            except (OSError, RuntimeError, ValueError) as exc:
+                return self._send_json(400, {"ok": False, "error": str(exc)})
+        if self.path == "/api/bags/list":
+            try:
+                return self._send_json(200, run_bags("list"))
+            except subprocess.TimeoutExpired:
+                return self._send_json(504, {"ok": False, "error": "读取机载录包超时，请重试"})
+            except (OSError, RuntimeError, ValueError) as exc:
+                return self._send_json(400, {"ok": False, "error": str(exc)})
         if self.path.startswith("/api/maps/"):
             try:
                 result = run_maps(self.path[len("/api/maps/"):], data)
@@ -2165,11 +2219,13 @@ PYREAD"""
         if self.path == "/api/vscode/open":
             if not state["connected"] or not state["batchOk"]:
                 return self._send_json(400, {"ok": False, "error": "请先连接机器狗后再调用 VS Code"})
-            scope = "root" if str(data.get("scope", "algo")).strip() == "root" else "algo"
+            scope = str(data.get("scope", "algo")).strip()
+            if scope not in ("root", "algo", "bag"):
+                return self._send_json(400, {"ok": False, "error": "未知的远程目录类型"})
             aid = str(data.get("id", "")).strip()
             target_kind = "workspace" if str(data.get("target", "algo")).strip() == "workspace" else "algo"
             algos = []
-            if scope != "root":
+            if scope == "algo":
                 cached_body = algo_cache.get("body")
                 if isinstance(cached_body, dict) and isinstance(cached_body.get("algorithms"), list):
                     algos = cached_body["algorithms"]
@@ -2181,8 +2237,14 @@ PYREAD"""
                     algo_cache["body"] = listed
                     algos = listed.get("algorithms") or []
             try:
-                remote_path, label = resolve_vscode_remote_path(algos, scope, aid, target_kind)
-            except ValueError as exc:
+                if scope == "bag":
+                    bag = run_bags("locate", aid)
+                    remote_path, label = bag["path"], "录包 " + bag["name"]
+                else:
+                    remote_path, label = resolve_vscode_remote_path(algos, scope, aid, target_kind)
+            except subprocess.TimeoutExpired:
+                return self._send_json(504, {"ok": False, "error": "读取机载目录超时，请重试"})
+            except (OSError, RuntimeError, ValueError) as exc:
                 return self._send_json(400, {"ok": False, "error": str(exc)})
             try:
                 alias, host_summary = sync_vscode_ssh_config()
@@ -2369,7 +2431,7 @@ def main():
                 except (ValueError, OSError):
                     pass
 
-        print(f"Go2-W 离线巡检已启动 {ORIGIN}/#patrol，设备连接已禁用" if OFFLINE else f"Go2-W 工作台服务已就绪 {ORIGIN}/", flush=True)
+        print(f"POLAR 离线巡检已启动 {ORIGIN}/#patrol，设备连接已禁用" if OFFLINE else f"POLAR 工作台服务已就绪 {ORIGIN}/", flush=True)
         if not no_browser:
             page = "/#patrol" if OFFLINE else "/#mission" if os.environ.get("GO2W_SHOW_HUMBLE") == "1" else "/"
             webbrowser.open(ORIGIN + page)

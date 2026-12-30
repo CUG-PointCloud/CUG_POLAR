@@ -1,0 +1,21 @@
+POLAR  v0.4.0
+Point-cloud Optimization, Localization, Automation & Recognition
+
+请先完整解压，再从 POLAR 目录启动。实时工作台需要 Python 3 和 OpenSSH。
+Windows 10 / 11    双击 打开POLAR工作台.bat
+macOS              双击 打开POLAR工作台.command
+Ubuntu             在解压后的 POLAR 目录执行 bash ./打开POLAR工作台.sh
+
+实时工作台    http://127.0.0.1:8776/
+打开后在右上角选择校园网无线或有线直连。新电脑仍需首次授权。
+若本机已有旧版本服务，先确认作业已结束，再关闭旧服务并打开新版，避免复用旧页面。
+三个系统的编号脚本在相应的「一键脚本」目录。0 号用于首次有线环境配置。
+
+无需连接机器狗，可直接打开 dist/Go2W.html 进行离线演示。
+start.bat、start.command 和 start.sh 用于启动 Lichtblick 离线播放器，默认端口 8765。
+旧布局若提示找不到面板，可用 Add panel 重新选择 POLAR。
+
+建图期间，「传感体检」与「作业主台」共享位置和轨迹。
+在「算法方案 → 单包多传感器同步录制 → 录包管理」可查找机载包、复制路径或在 VS Code 中打开。
+机载录包位于 /home/unitree/go2w_data/sessions/<会话>/raw/raw_bag/。
+本包不含机器狗上的历史录包、私人 SSH 密钥或本机连接缓存。

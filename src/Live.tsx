@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { unzlibSync } from 'fflate'
-import { BatteryFull, Radio, Thermometer, Gauge, Sun, Moon, Box } from 'lucide-react'
+import { BatteryFull, Radio, Thermometer, Gauge, Sun, Moon } from 'lucide-react'
+import { Brand } from './Brand'
 import { Link } from './link'
 import { Body, Imu } from './Instruments'
 import { defaults, defaultLayers } from './core'
@@ -63,6 +64,8 @@ export type OdomSample = {
   t: number
 }
 export type ConnectionInfo = {
+  bagReplay?: boolean
+  mappingAnalysis?: boolean
   mapLibrary?: boolean
   connected: boolean
   connecting: boolean
@@ -651,16 +654,17 @@ export class Feed {
       if (!this.isEnabled('octomap') && !this.isEnabled('reg')) return
       const { points, sourceCode } = decodeQuantizedCloud(payload)
       if (points.length) {
-        this.map3d = mergeMapDelta(this.map3d, points, 120000)
-        this.map3dSource = MAP3D_SOURCES[sourceCode] ?? 'fastlio_voxel'
+        const nextSource = MAP3D_SOURCES[sourceCode] ?? 'fastlio_voxel'
+        this.map3d = mergeMapDelta(this.map3dSource === nextSource ? this.map3d : empty, points, 120000)
+        this.map3dSource = nextSource
         this.link.seen.map3d = t
       }
       return
     }
     if (type === MSG_MAP_RESET) {
-      this.map3d = empty
-      this.map3dSource = ''
-      this.ekfOrigin = undefined
+      this.resetTrails()
+      this.reg = empty
+      for (const key of ['reg', 'map3d', 'map2d', 'ekfOdom']) delete this.link.seen[key]
       return
     }
     if (type === MSG_IMAGE_COLOR) {
@@ -1027,12 +1031,7 @@ export function Live() {
   return (
     <div className={'go2w direct ' + (light ? 'light' : 'dark')}>
       <header>
-        <div className="logo">
-          <Box className="mark" />
-          <div>
-            Go2-W<small>LICHTBLICK</small>
-          </div>
-        </div>
+        <Brand light={light} />
         <span className="status" style={{ color: active === 7 ? 'var(--green)' : 'var(--orange)' }}>
           <Radio />
           {active === 7 ? '实机在线' : active ? '部分数据中断' : '等待机器狗数据'} · {active}/7

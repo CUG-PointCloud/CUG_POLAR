@@ -1,0 +1,17 @@
+{
+  "topics": {
+    "gemini": "/camera/gyro_accel/sample",
+    "body": "/go2w/body/imu",
+    "radar": "/utlidar/imu",
+    "cloud": "/lidar_points",
+    "image": "/camera/color/image_raw",
+    "depth": "/camera/depth/image_raw",
+    "odom": "/Odometry",
+    "registered": "/cloud_registered"
+  },
+  "world": "camera_init",
+  "bodyFrame": "body",
+  "reserveGB": 2.0,
+  "approvedVersion": "",
+  "fastlioParams": ""
+}

@@ -300,7 +300,7 @@ header {
 }
 .logo .brandLogo {
   display: block;
-  height: 36px;
+  height: clamp(36px, 3.25cqw, 46px);
   width: auto;
   max-width: 210px;
   object-fit: contain;
@@ -2046,9 +2046,6 @@ summary {
   width: 30px;
   color: #0071e3;
 }
-.go2w.light .logo .brandLogo {
-  height: 34px;
-}
 /* 中央 Apple Segmented Control 胶囊分段导航 */
 .go2w.light nav {
   height: auto;
@@ -3112,6 +3109,29 @@ summary {
 .scenarioCard > button {
   margin-top: 2px;
   align-self: flex-start;
+}
+.scenarioCard .recordingActions {
+  margin-top: 2px;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.scenarioCard .scenarioTags span {
+  overflow-wrap: anywhere;
+}
+.health .stage .legend {
+  flex-wrap: wrap;
+  justify-content: center;
+  width: max-content;
+  max-width: calc(100% - 20px);
+}
+.healthMapPosition {
+  color: var(--ink);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  white-space: normal;
+}
+.healthMapPosition.warn {
+  color: var(--orange);
 }
 .algoLibHeader {
   flex-wrap: wrap;

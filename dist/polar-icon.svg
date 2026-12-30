@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 280 280" width="280" height="280">
+  <style>@media(prefers-color-scheme:dark){
+    [fill="#0A2E6E"]{fill:#82B8FF}[fill="#1A56C4"]{fill:#519BFF}
+  }</style><g id="polar-mark">
+    <path d="M 256.03,177.70 A 122.00,122.00 0 1,1 140.00,18.00 L 140.00,34.83 A 105.17,105.17 0 1,0 240.02,172.50 Z" fill="#0A2E6E"/>
+    <path d="M 223.93,145.87 A 84.14,84.14 0 1,1 119.65,58.36 L 122.70,70.61 A 71.52,71.52 0 1,0 211.34,144.99 Z" fill="#1A56C4"/>
+    <path d="M 189.72,131.23 A 50.48,50.48 0 1,1 116.30,95.43 L 120.91,104.09 A 40.67,40.67 0 1,0 180.05,132.94 Z" fill="#0A2E6E"/>
+    <g id="polar-point-cloud">
+      <circle cx="189.79" cy="37.91" r="7.36" fill="#0A2E6E"/><circle cx="234.17" cy="76.48" r="9.40" fill="#FF4D1A"/><circle cx="252.48" cy="124.19" r="6.03" fill="#1A56C4"/><circle cx="166.62" cy="66.87" r="6.45" fill="#1A56C4"/><circle cx="201.33" cy="92.08" r="7.85" fill="#FF7A2F"/><circle cx="216.65" cy="126.49" r="5.47" fill="#0A2E6E"/><circle cx="155.59" cy="97.17" r="5.19" fill="#0A2E6E"/>
+    </g>
+    <path d="M 140.00,115.46 Q 144.49,135.51 158.93,140.00 Q 144.49,144.49 140.00,164.54 Q 135.51,144.49 121.07,140.00 Q 135.51,135.51 140.00,115.46 Z" fill="#FF4D1A"/>
+  </g>
+  
+</svg>

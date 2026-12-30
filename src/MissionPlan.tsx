@@ -2,6 +2,7 @@ import { createContext, useContext, useState } from 'react'
 import { load, remember } from './core'
 import type { Feed } from './Live'
 import { useHumbleJob } from './HumbleLaunch'
+import { useMappingView } from './useMappingView'
 
 export const mappers = {
   fastlio_live: 'FAST-LIO2 实时版',
@@ -38,9 +39,15 @@ export function validSelection(v: Selection | undefined): v is Selection {
   )
 }
 
-export function useMissionPlan(feed: Feed | undefined) {
+export function useMissionPlan(feed: Feed | undefined, showMap = false) {
   const runtime = useHumbleJob(feed)
   const { job, ready, busy } = runtime
+  const view = useMappingView(showMap ? feed : undefined, job)
+  const [bagSession, showBags] = useState<string>()
+  function openSavedBag() {
+    const detail = feed?.algorithms.find((a) => a.id === 'single_bag_record')?.runtimeDetail
+    showBags(detail?.match(/\bT\d{8}_\d{6}(?:_\d+)?\b/)?.[0] ?? '')
+  }
   const [draft, setDraft] = useState(() => {
     const v = load<Selection>(key, defaults)
     return validSelection(v) ? v : defaults
@@ -97,6 +104,10 @@ export function useMissionPlan(feed: Feed | undefined) {
   }
   return {
     ...runtime,
+    view,
+    bagSession,
+    showBags,
+    openSavedBag,
     selection,
     choose,
     locked,

@@ -1,9 +1,9 @@
 {
   "name": "go2w-survey",
-  "version": "0.1.0",
+  "version": "0.4.0",
   "publisher": "go2w",
-  "displayName": "Go2-W · 测绘工作台",
-  "description": "Go2-W 测绘、传感器体检与路径预览 | Lichtblick",
+  "displayName": "POLAR · 测绘工作台",
+  "description": "POLAR (Point-cloud Optimization, Localization, Automation & Recognition)",
   "main": "dist/extension.js",
   "private": true,
   "scripts": {

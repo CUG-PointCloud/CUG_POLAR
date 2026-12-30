@@ -47,7 +47,7 @@ export function scanHistory() {
   let frames: Float32Array[] = []
   let cloud = new Float32Array()
   return (m?: Snapshot) => {
-    if (!m || m.session !== job) {
+    if (!m || (m.session ?? '') !== job) {
       job = m?.session ?? ''
       last = -1
       frames = []

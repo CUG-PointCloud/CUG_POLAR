@@ -149,7 +149,7 @@ def main():
         print("无法启动本地服务。请检查 8765 端口是否已被占用。", error, file=sys.stderr)
         return 1
     with server:
-        print("Go2-W | Lichtblick    " + URL, flush=True)
+        print("POLAR | Lichtblick    " + URL, flush=True)
         print("保持这个窗口开启。若浏览器未自动打开，请访问上方地址。按 Ctrl+C 结束服务。", flush=True)
         if not args.no_browser:
             threading.Thread(target=webbrowser.open_new_tab, args=(URL,), daemon=True).start()

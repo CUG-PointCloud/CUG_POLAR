@@ -1,0 +1,741 @@
+.bagLibrary {
+  width: min(1040px, 96vw);
+  height: min(760px, 91vh);
+  max-width: calc(100vw - 16px);
+  max-height: calc(100dvh - 16px);
+  margin: auto;
+  padding: 0;
+  overflow: hidden;
+  color: var(--text);
+  font: inherit;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  box-shadow: 0 22px 68px rgb(0 0 0 / 24%);
+}
+.bagLibrary[open] {
+  display: flex;
+  flex-direction: column;
+}
+.bagLibrary::backdrop {
+  background: rgb(4 14 27 / 46%);
+  backdrop-filter: blur(4px);
+}
+.bagTop,
+.bagPath,
+.bagName,
+.bagRoot,
+.bagMeta,
+.bagFiles > div,
+.bagNotice,
+.bagAlert,
+.bagRow > span {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.bagTop {
+  padding: 14px 18px;
+  border-bottom: 1px solid var(--line);
+}
+.bagTop > svg.lucide,
+.bagBlank > svg.lucide {
+  color: var(--accent);
+  width: 20px;
+  height: 20px;
+}
+.bagRoot {
+  padding: 10px 18px;
+  justify-content: space-between;
+  gap: 12px;
+  border-top: 1px solid var(--line);
+  background: var(--wash);
+}
+.bagRoot > span {
+  font-size: 12px;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+.bagMain {
+  display: grid;
+  grid-template-columns: clamp(270px, 29%, 310px) minmax(0, 1fr);
+  flex: 1;
+  min-height: 0;
+}
+.bagSidebar {
+  display: flex;
+  min-height: 0;
+  min-width: 0;
+  flex-direction: column;
+  background: var(--wash);
+  border-right: 1px solid var(--line);
+}
+.bagSearch {
+  display: flex;
+  position: relative;
+  align-items: center;
+  padding: 14px 12px 10px;
+}
+.bagSearch svg {
+  position: absolute;
+  left: 22px;
+  color: var(--muted);
+}
+.bagSearch input {
+  width: 100%;
+  padding-left: 32px;
+  background: var(--panel);
+}
+.bagList,
+.bagDetails {
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.bagList {
+  padding: 4px 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.bagLibrary .bagRow {
+  flex: none;
+  flex-direction: column;
+  align-items: stretch;
+  white-space: normal;
+  text-align: left;
+  background: transparent;
+  border: 1px solid transparent;
+  padding: 11px;
+  border-radius: 10px;
+}
+.bagRow strong,
+.bagName h3 {
+  overflow-wrap: anywhere;
+}
+.bagLibrary .bagRow[aria-pressed='true'] {
+  background: var(--tint);
+  border-color: color-mix(in srgb, var(--accent) 42%, transparent);
+}
+.bagRow[aria-pressed='true'] strong {
+  color: var(--accent);
+}
+.bagRow > span {
+  font-size: 12px;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+.bagRow small {
+  margin-left: auto;
+}
+.bagBadge {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 550;
+  color: var(--green);
+}
+.bagBadge::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.bagBadge[data-state='recording'] {
+  color: var(--red);
+}
+.bagBadge[data-state='incomplete'] {
+  color: var(--orange);
+}
+.bagDetails {
+  padding: 22px;
+  outline-offset: -3px;
+}
+.bagDetails:focus-visible,
+.bagFiles summary:focus-visible {
+  outline: 2px solid var(--accent);
+}
+.bagActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  float: right;
+  margin: 0 0 10px 10px;
+}
+.bagName,
+.bagMeta {
+  flex-wrap: wrap;
+  row-gap: 3px;
+}
+.bagName h3 {
+  font-size: 16px;
+}
+.bagMeta {
+  font-size: 12px;
+  color: var(--muted);
+  margin-top: 4px;
+}
+.bagStats {
+  clear: both;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 14px;
+  border-radius: 10px;
+  background: var(--sub);
+  padding: 14px 16px;
+  margin: 16px 0 12px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.bagStats strong {
+  font-size: 15px;
+  display: block;
+  margin-top: 3px;
+  overflow-wrap: anywhere;
+}
+.bagPath input {
+  flex: 1;
+  font-size: 12px;
+}
+.bagCopyHint {
+  color: var(--accent);
+  font-size: 12px;
+  text-align: right;
+}
+.bagCopyHint:not(:empty) {
+  margin-top: 5px;
+}
+.bagNotice,
+.bagAlert,
+.bagResponse {
+  font-size: 12px;
+  padding: 10px 16px;
+  overflow-wrap: anywhere;
+}
+.bagNotice {
+  margin-top: 12px;
+  background: color-mix(in srgb, var(--orange) 10%, var(--panel));
+  border-radius: 8px;
+}
+.bagNotice svg {
+  color: var(--orange);
+}
+.bagAlert,
+.bagResponse {
+  max-height: 17vh;
+  overflow: auto;
+  flex: none;
+}
+.bagAlert {
+  background: color-mix(in srgb, var(--red) 8%, var(--panel));
+  color: var(--red);
+}
+.bagResponse {
+  background: var(--tint);
+  color: var(--accent);
+}
+.bagFiles {
+  margin: 16px 0;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--line);
+}
+.bagFiles summary,
+.bagSection {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink);
+}
+.bagFiles > div {
+  margin-top: 7px;
+  overflow-wrap: anywhere;
+  font-size: 12px;
+}
+.bagFiles > div svg {
+  color: var(--muted);
+}
+.bagTopics {
+  width: 100%;
+  margin-top: 8px;
+  border-collapse: collapse;
+  font-size: 12px;
+  table-layout: fixed;
+}
+.bagTopics th,
+.bagTopics td {
+  text-align: left;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+.bagTopics th {
+  font-weight: 500;
+  color: var(--muted);
+  background: var(--wash);
+}
+.bagTopics th:last-child,
+.bagTopics td:last-child {
+  text-align: right;
+  width: 25%;
+}
+.bagTopics td:first-child {
+  color: var(--ink);
+}
+.bagTopics small {
+  display: block;
+  font-size: 11px;
+  margin-top: 2px;
+}
+.bagBlank {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  flex: 1;
+  min-height: 0;
+  color: var(--muted);
+  padding: 12px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .bagSpin {
+    animation: bagRotate 1.2s linear infinite;
+  }
+  @keyframes bagRotate {
+    to {
+      transform: rotate(360deg);
+    }
+  }
+}
+@media (max-width: 900px) {
+  .bagDetails {
+    padding: 15px;
+  }
+  .bagStats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 9px;
+  }
+  .bagActions {
+    float: none;
+    margin: 0 0 10px;
+  }
+}
+@media (max-width: 730px) {
+  .bagLibrary {
+    height: 96dvh;
+  }
+  .bagMain {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+  .bagTop,
+  .bagRoot {
+    padding: 8px 10px;
+    gap: 6px;
+  }
+  .bagSidebar {
+    border-right: none;
+    border-bottom: 1px solid var(--line);
+  }
+  .bagList {
+    flex-direction: row;
+    padding-bottom: 8px;
+  }
+  .bagLibrary .bagRow {
+    width: 235px;
+    padding: 8px;
+    gap: 4px;
+  }
+  .bagRow strong {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .bagSearch {
+    padding: 8px 12px 4px;
+  }
+  .bagRoot > span {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .bagTop small {
+    display: none;
+  }
+}
+@media (max-height: 520px) {
+  .bagLibrary[open] {
+    overflow: auto;
+    display: block;
+  }
+  .bagList {
+    max-height: 220px;
+  }
+}
+
+.bagReplay,
+.bagPlayer,
+.bagScenes,
+.bagRight,
+.bagPictures,
+.bagCloud,
+.bagImu,
+.bagWave {
+  display: grid;
+  gap: var(--gap);
+  min-width: 0;
+  min-height: 0;
+}
+.bagReplay {
+  height: 100%;
+  min-height: 550px;
+  grid-template-rows: auto minmax(0, 1fr);
+}
+.bagPlayer {
+  grid-template-rows: minmax(0, 1fr) auto;
+}
+.bagScenes {
+  grid-template-columns: minmax(0, 1.45fr) minmax(410px, 1fr);
+}
+.bagRight {
+  grid-template-rows: minmax(145px, 0.9fr) minmax(215px, 1.1fr);
+}
+.bagPictures {
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+.bagPicture {
+  position: relative;
+  min-height: 0;
+  min-width: 0;
+  display: grid;
+  place-items: center;
+  background: #091523;
+  color: #c5d6ea;
+  border-radius: 10px;
+  overflow: hidden;
+}
+.bagPicture img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.bagPicture b,
+.bagPicture small {
+  position: absolute;
+  left: 7px;
+  background: #061426cc;
+  padding: 3px 7px;
+  color: #eef6ff;
+  border-radius: 6px;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+.bagPicture b {
+  top: 7px;
+}
+.bagPicture small {
+  bottom: 7px;
+}
+.bagLine {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 9px;
+  font-variant-numeric: tabular-nums;
+  flex-wrap: wrap;
+}
+.bagSelect,
+.bagCloud .bagLine,
+.bagImu .bagLine,
+.bagTimeline {
+  padding: 9px 13px;
+}
+.bagLine b,
+.bagLine strong {
+  white-space: nowrap;
+  color: var(--ink);
+}
+.bagLine select {
+  width: auto;
+  max-width: 100%;
+  min-width: 0;
+  font-size: 12px;
+  height: 31px;
+}
+.bagLine button {
+  padding: 5px 9px;
+  min-height: 31px;
+  font-size: 12px;
+}
+.bagLine small {
+  font-size: 12px;
+  color: var(--muted);
+}
+.bagLine .bagReady {
+  color: var(--accent);
+}
+.bagLine svg {
+  width: 16px;
+  height: 16px;
+}
+.bagCloud,
+.bagImu {
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  gap: 0;
+}
+.bagCloud .stage {
+  border-radius: 0;
+  border-left: none;
+  border-right: none;
+}
+.bagCoords span {
+  font-size: 12px;
+}
+.bagImu {
+  grid-template-rows: auto 1fr 1fr;
+  padding-bottom: 6px;
+}
+.bagWave {
+  grid-template-rows: auto minmax(0, 1fr);
+  margin: 0 13px 6px;
+  gap: 3px;
+}
+.bagWave div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.bagWave svg {
+  height: 100%;
+  width: 100%;
+  background: var(--wash);
+  border-radius: 5px;
+}
+.bagScrub {
+  flex: 1;
+  min-width: 115px;
+  position: relative;
+}
+.bagScrub input[type='range'] {
+  width: 100%;
+  margin: 0;
+  display: block;
+}
+.bagScrub div {
+  position: absolute;
+  bottom: 0;
+  height: 3px;
+  width: 100%;
+  background: var(--line);
+  pointer-events: none;
+}
+.bagScrub i {
+  position: absolute;
+  height: 3px;
+  background: var(--accent);
+}
+.bagTimeline .bagLine + .bagLine {
+  margin-top: 8px;
+  font-size: 12px;
+}
+.bagTimeline [role='alert'] {
+  color: var(--red);
+  white-space: normal;
+}
+.bagEmpty {
+  display: grid;
+  place-content: center;
+  min-height: 240px;
+  padding: 22px;
+}
+@container (max-width:1040px) {
+  .bagReplay {
+    height: auto;
+  }
+  .bagScenes {
+    grid-template-columns: 1fr;
+    grid-template-rows: 430px 460px;
+  }
+  .bagTimeline {
+    position: sticky;
+    bottom: 0;
+    z-index: 2;
+  }
+}
+
+.analysisView {
+  display: grid;
+  min-height: 0;
+  min-width: 0;
+  grid-template-rows: auto auto minmax(170px, 1fr) auto auto;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  overflow: hidden;
+}
+.analysisView .bagLine {
+  padding: 9px 12px 6px;
+  gap: 6px;
+}
+.analysisView select:first-child {
+  max-width: min(38%, 235px);
+}
+.resultSource,
+.resultMetrics,
+.resultProfile > div,
+.resultTop,
+.resultBottom {
+  display: flex;
+  gap: 5px 10px;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+}
+.resultSource,
+.resultMetrics,
+.resultProfile {
+  color: var(--muted);
+  padding: 0 13px 8px;
+}
+.resultMetrics {
+  padding-top: 9px;
+}
+.resultMetrics b {
+  color: var(--ink);
+  font-weight: 600;
+}
+.resultStage {
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  background: #091827;
+  color: #f2f6fa;
+}
+.resultStage canvas {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+}
+.resultStage strong {
+  position: absolute;
+  top: 42%;
+  left: 50%;
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+.resultTop,
+.resultBottom {
+  position: absolute;
+  left: 9px;
+  right: 9px;
+  pointer-events: none;
+  font-size: 11px;
+}
+.resultTop {
+  top: 8px;
+}
+.resultBottom {
+  bottom: 8px;
+}
+.resultTop span,
+.resultBottom span,
+.resultStage strong,
+.resultTop > div {
+  border-radius: 6px;
+  padding: 5px 8px;
+  background: #071223df;
+}
+.resultTop > div {
+  display: flex;
+  padding: 2px;
+  pointer-events: auto;
+}
+.resultTop button {
+  font-size: 11px;
+  min-height: 25px;
+  padding: 4px 9px;
+  color: #ccdfef;
+  background: transparent;
+  border: none;
+  box-shadow: none;
+}
+.resultTop button[aria-pressed='true'] {
+  color: #fff;
+  background: #235b9b;
+}
+.resultBottom i {
+  display: inline-block;
+  width: 70px;
+  height: 6px;
+  border-radius: 6px;
+  margin: 0 6px;
+  vertical-align: middle;
+}
+.resultProfile {
+  border-top: 1px solid var(--line);
+  padding-top: 7px;
+}
+.resultProfile b:first-child {
+  color: #169e88;
+}
+.resultProfile b:nth-child(2) {
+  color: #528afb;
+}
+.resultProfile svg {
+  display: block;
+  width: 100%;
+  height: 48px;
+  cursor: crosshair;
+  margin-top: 3px;
+}
+@container (max-width: 1250px) {
+  .analysisView .bagLine {
+    gap: 4px;
+    padding-inline: 8px;
+  }
+  .analysisView .bagLine button {
+    padding-inline: 6px;
+  }
+  .resultMetrics,
+  .resultProfile,
+  .resultSource {
+    font-size: 11px;
+    padding-inline: 9px;
+  }
+  .resultProfile svg {
+    height: 35px;
+  }
+}
+@container (max-width: 680px) {
+  .bagScenes:has(.analysisView) {
+    grid-template-rows: 520px 460px;
+  }
+  .analysisView .bagLine {
+    flex-wrap: wrap;
+  }
+}
+.go2w .analysisView .resultTop button:not([aria-pressed='true']) {
+  color: #d5e5f3;
+  background: #152e48;
+  box-shadow: none;
+}
+.go2w .analysisView .resultTop button:hover {
+  background: #335d86;
+  color: white;
+}
+.bagScenes.analysisSolo {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(410px, 1fr);
+}
+.analysisSolo .bagRight {
+  display: none;
+}

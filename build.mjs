@@ -8,7 +8,7 @@ const opts = {
   minify: true,
   legalComments: 'inline',
   target: 'es2022',
-  loader: { '.css': 'text', '.png': 'dataurl' },
+  loader: { '.css': 'text', '.png': 'dataurl', '.svg': 'text' },
   write: false,
   define: { 'process.env.NODE_ENV': '"production"' },
 }
@@ -29,7 +29,19 @@ function collectNotices() {
   return entries.join('\n\n')
 }
 const notices = collectNotices()
-const favicon = fs.readFileSync('src/assets/favicon-cug.png').toString('base64')
+const mark = fs
+  .readFileSync('src/assets/polar-frontend-transparent.svg', 'utf8')
+  .replace('0 0 824 280', '0 0 280 280')
+  .replace('width="824"', 'width="280"')
+  .replace(/<g id="wordmark-polar">[\s\S]*?<\/g>/, '')
+  .replace(
+    '<g id="polar-mark">',
+    `<style>@media(prefers-color-scheme:dark){
+    [fill="#0A2E6E"]{fill:#82B8FF}[fill="#1A56C4"]{fill:#519BFF}
+  }</style><g id="polar-mark">`,
+  )
+const favicon = Buffer.from(mark).toString('base64')
+fs.writeFileSync('dist/polar-icon.svg', mark)
 fs.writeFileSync('dist/THIRD_PARTY_NOTICES.txt', notices)
 async function compile() {
   const [web, ext] = await Promise.all(
@@ -42,7 +54,9 @@ async function compile() {
     ),
   )
   const html =
-    '<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>CUG-GeoSurveyor · Go2-W</title><link rel="icon" type="image/png" href="data:image/png;base64,' +
+    '<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>POLAR · 测绘工作台</title><meta name="description" content="' +
+    manifest.description.replaceAll('&', '&amp;') +
+    '"><link rel="icon" type="image/svg+xml" href="data:image/svg+xml;base64,' +
     favicon +
     '"><style>html,body,#app{margin:0;height:100%;background:#f5f5f7}</style></head><body><div id="app"></div><script>' +
     web.outputFiles[0].text.replaceAll(/<\\?\/script/gi, '<\\/script') +

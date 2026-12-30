@@ -1,3 +1,4 @@
+﻿@rem UTF-8 2>nul
 @echo off
 setlocal
 where py >nul 2>nul

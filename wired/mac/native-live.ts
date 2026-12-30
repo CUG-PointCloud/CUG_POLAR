@@ -71,7 +71,7 @@ server.on('connection', (socket) => {
   socket.send(
     JSON.stringify({
       op: 'serverInfo',
-      name: 'Go2-W · 有线实时与建图预览',
+      name: 'POLAR · 有线实时与建图预览',
       capabilities: [],
       supportedEncodings: ['cdr'],
       metadata: {},
@@ -232,7 +232,7 @@ function connect() {
   req.once('close', () => setTimeout(connect, 1000))
 }
 server.on('listening', () => {
-  console.log('Go2W · Lichtblick 实机预览', url)
+  console.log('POLAR · Lichtblick 实机预览', url)
   connect()
   if (!process.argv.includes('--no-browser')) spawn('open', [url])
 })

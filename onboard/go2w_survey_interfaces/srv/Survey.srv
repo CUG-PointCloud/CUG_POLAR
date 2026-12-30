@@ -1,0 +1,5 @@
+# JSON document inside a single rosbridge-compatible field.
+string request_json
+---
+bool success
+string response_json

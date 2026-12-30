@@ -43,10 +43,10 @@ import {
   type Prior,
 } from './scene'
 import { toPCD, toPGM, type Sample } from './data'
-import { alignSensorCloud, shiftCloudToOrigin } from './data/odom'
+import { alignSensorCloud } from './data/odom'
 import { CameraFeed, Imu, Toggle } from './Instruments'
 import { Stage } from './Stage'
-import { ExploreMapCanvas, useExploreStream } from './ExplorePreview'
+import { ExploreMapCanvas } from './ExplorePreview'
 import { usePlan, PlanControls, mappers, planners as missionPlanners } from './MissionPlan'
 import type { Link } from './link'
 import type { Feed } from './Live'
@@ -88,7 +88,7 @@ function LiveMission({
   sensorOpen?: boolean
   onToggleSensor?: () => void
 }) {
-  const { job, error: jobError, busy: jobBusy, ready, runAction, selection, independent, octo, description, blocked } = usePlan()
+  const { view, showBags, openSavedBag, job, error: jobError, busy: jobBusy, ready, runAction, selection, independent, octo, description, blocked } = usePlan()
   const taskMode = independent ? 'mapping' : selection.planner === 'prior' ? 'prior' : 'explore'
   const mapperLabel = mappers[selection.mapper]
   const [savingMap, setSavingMap] = useState(false)
@@ -113,7 +113,7 @@ function LiveMission({
   }
   const exploring = !!(job?.running && job.kind === 'explore')
   const priorRunning = !!(job?.running && job.kind === 'start')
-  const { frame, stale, noData, delayed, matchedCloud } = useExploreStream(exploring, job?.preview)
+  const { frame, stale, noData, delayed, locked, route: route3d } = view
 
   const [viewMode, setViewMode] = useState<'2d' | '3d'>('2d')
   const [dock, show] = useState(-1)
@@ -139,19 +139,12 @@ function LiveMission({
   const firstReachable = frame?.candidates?.find((c) => c.reachable)
   const navReady = !!(exploring && frame?.nav && !noData && frame.quality?.nav_ready !== false && !stale('nav', 12))
 
-  const locked = taskMode === 'explore' && exploring && !!frame?.quality
-  const hasWorldCloud = locked ? !!matchedCloud.length : !!(feed.map3d.length || feed.reg.length)
-  const rawWorldCloud = feed.map3d.length ? feed.map3d : feed.reg
-  const cloud3d = locked ? matchedCloud : hasWorldCloud
-    ? shiftCloudToOrigin(rawWorldCloud, frame?.anchor?.[0] ?? feed.ekfOrigin?.x ?? 0, frame?.anchor?.[1] ?? feed.ekfOrigin?.y ?? 0, 0.45)
-    : alignSensorCloud(feed.xt, 'xt')
-  const stablePose = feed.ekfOdom ?? feed.wheelOdom
-  const pose3d: XY = locked || (hasWorldCloud && frame?.pose) ? {x:frame?.pose?.[0] ?? 0, y:frame?.pose?.[1] ?? 0}
-    : hasWorldCloud && stablePose ? {x:stablePose.x, y:stablePose.y} : {x:0,y:0}
-  const yaw3d = locked || (hasWorldCloud && frame?.pose) ? ((frame?.pose?.[2] ?? 0)*Math.PI/180)
-    : hasWorldCloud ? (stablePose?.yaw ?? 0) : 0
-  const route3d: XY[] = exploring ? (frame?.nav_path ?? []).map(([x,y]) => ({x,y})) : feed.plannedPath
-  const lioTrail = useMemo(() => frame?.trail?.map(([x,y]) => ({x,y})), [frame?.trail])
+  const hasWorldCloud = view.cloud.length > 0
+  const worldMode = hasWorldCloud || view.mapping
+  const cloud3d = useMemo(() => worldMode ? view.cloud : alignSensorCloud(feed.xt, 'xt'),
+    [worldMode, view.cloud, feed.xt])
+  const pose3d = worldMode ? view.pose : { x: 0, y: 0 }
+  const yaw3d = worldMode ? view.yaw : 0
 
   const navStateMap: Record<string, string> = {
     idle: '待机',
@@ -255,7 +248,10 @@ function LiveMission({
     setBusyRec(true)
     void feed
       .algoAction('single_bag_record', recording ? 'stop' : 'start')
-      .then((r) => msg(r.message || (recording ? '已停止并保存录包' : '已开始多传感器同步录包')))
+      .then((r) => {
+        msg(r.message || (recording ? '已停止并保存录包' : '已开始多传感器同步录包'))
+        if (recording) openSavedBag()
+      })
       .catch((e) => msg(e instanceof Error ? e.message : String(e)))
       .finally(() => setBusyRec(false))
   }
@@ -385,31 +381,31 @@ function LiveMission({
               time={Date.now() / 1000}
               light={light}
               mode={taskMode === 'prior' ? 'prior' : 'explore'}
-              title={locked ? 'FAST-LIO2 配准点云与轨迹' : taskMode === 'prior' ? '先验地图重定位' : hasWorldCloud ? '实时 3D 建图与轨迹' : 'XT-16 局部点云'}
+              title={locked ? 'FAST-LIO2 配准点云与轨迹' : taskMode === 'prior' ? '先验地图重定位' : worldMode ? '实时 3D 建图与轨迹' : 'XT-16 局部点云'}
               subtitle={
                 locked ? (hasWorldCloud ? '已匹配扫描 · 最近 90 帧' : '等待已匹配的配准点云') : hasWorldCloud
                   ? `${feed.map3dSource === 'octomap' ? 'OctoMap 3D' : mapperLabel + ' 累积点云'} · 对齐原点`
-                  : 'base_footprint · 已对齐机身'
+                  : worldMode ? '等待配准点云' : 'base_footprint · 已对齐机身'
               }
               expand={expand}
               fullscreen={full}
               layers={{
                 ...defaultLayers,
-                path: hasWorldCloud,
+                path: worldMode,
                 compare: !locked && hasWorldCloud && !!feed.wheelPath.length,
                 axes: true,
               }}
               cloud={cloud3d}
-              grid2d={locked ? undefined : feed.map2d}
+              grid2d={worldMode ? view.grid : undefined}
               pose={pose3d}
               yaw={yaw3d}
-              liveTrail={locked ? lioTrail : hasWorldCloud ? feed.ekfPath : undefined}
-              compareTrail={!locked && hasWorldCloud ? feed.wheelPath : undefined}
+              liveTrail={worldMode ? view.trail : undefined}
+              compareTrail={worldMode ? view.compare : undefined}
               route={hasWorldCloud ? route3d : []}
               waypoints={parsedGoal ? [{ x: parsedGoal[0], y: parsedGoal[1] }] : []}
               cmdVel={feed.cmdVel}
               onPick={
-                taskMode === 'explore' && exploring
+                taskMode === 'explore' && exploring && hasWorldCloud && !noData
                   ? (pt: XY) => fillGoal([pt.x, pt.y], true)
                   : undefined
               }
@@ -713,6 +709,7 @@ function LiveMission({
                     <Disc size={14} />
                     {busyRec ? '处理中…' : recording ? '停止并保存录包' : '同步录包'}
                   </button>
+                  <button disabled={!ready} onClick={() => showBags('')}>录包管理</button>
                   <button
                     className="grow"
                     onClick={() => {

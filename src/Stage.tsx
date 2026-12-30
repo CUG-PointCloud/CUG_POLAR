@@ -31,6 +31,7 @@ export function Stage(
     title?: string
     subtitle?: string
     lidarLabel?: string
+    sensorFrame?: boolean
     children?: ReactNode
     fullscreen?: boolean
     expand?: () => void
@@ -44,8 +45,9 @@ export function Stage(
   const [view, change] = useState<SceneProps['view']>('orbit'),
     [reset, again] = useState(0)
   const [innerMode, setInnerMode] = useState<'3d' | '2d'>('3d')
-  const [layers, set] = useState(props.layers ?? defaultLayers),
+  const [overrides, set] = useState<Partial<typeof defaultLayers>>({}),
     [open, show] = useState(false)
+  const layers = { ...defaultLayers, ...props.layers, ...overrides }
   const mapMode = props.mapMode ?? innerMode
   const setMapMode = (m: '3d' | '2d') => {
     setInnerMode(m)
@@ -53,7 +55,7 @@ export function Stage(
   }
   const points = (props.cloud ?? demoCloud()).length / 3
   const showCompare = !!props.compareTrail?.length || !!props.layers?.compare
-  const active = { ...layers, compare: layers.compare || (!!props.compareTrail?.length && props.layers?.compare !== false) }
+  const active = { ...layers, compare: overrides.compare ?? (layers.compare || (!!props.compareTrail?.length && props.layers?.compare !== false)) }
   const effectiveGrid =
     mapMode === '2d'
       ? props.grid2d ?? projectCloudToGrid(props.cloud ?? demoCloud(), 0, 0.2, props.cloud ? 'cloud_proj' : 'demo_proj')
@@ -127,7 +129,7 @@ export function Stage(
                 ['top', '俯视', Map],
                 ['follow', '跟随', Navigation2],
               ] as const)
-          ).map(([id, name, I]) => (
+          ).filter(([id])=>!props.sensorFrame||id!=="follow").map(([id, name, I]) => (
             <button className={view === id ? 'chosen' : ''} onClick={() => change(id)} key={id}>
               <I />
               {name}
@@ -148,7 +150,7 @@ export function Stage(
           </button>
         )}
       </div>
-      <div className="layerTools">
+      {!props.sensorFrame && <div className="layerTools">
         <button className={open ? 'chosen' : ''} onClick={() => show(!open)}>
           <Layers /> 图层
         </button>
@@ -167,14 +169,14 @@ export function Stage(
                   <input
                     type="checkbox"
                     checked={k === 'compare' ? active.compare : layers[k]}
-                    onChange={() => set({ ...layers, [k]: !(k === 'compare' ? active.compare : layers[k]) })}
+                    onChange={() => set({ ...overrides, [k]: !active[k] })}
                   />
                   {k === 'lidar' && props.lidarLabel ? props.lidarLabel : text[k]}
                 </label>
               ))}
           </div>
         )}
-      </div>
+      </div>}
       {props.cloud?.length === 0 && !props.pose && mapMode === '3d' && (
         <div className="noCloud empty">
           <Scan size={22} /> 此数据源暂无点云
