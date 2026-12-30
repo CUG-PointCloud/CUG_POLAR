@@ -1,14 +1,9 @@
-import artwork from './assets/polar-frontend-transparent.svg'
+import lightArtwork from './assets/polar-frontend-transparent.svg'
+import darkArtwork from './assets/polar-frontend-dark-transparent.svg'
 
-const fullName = 'POLAR (Point-cloud Optimization, Localization, Automation & Recognition)'
-// Keep the supplied geometry and reserve the same wordmark width across system fonts.
-const lightSvg = artwork.replace('<text ', '<text textLength="488" lengthAdjust="spacingAndGlyphs" ')
-const darkSvg = lightSvg
-  .replaceAll('#0A2E6E', '#82B8FF')
-  .replaceAll('#1A56C4', '#519BFF')
-  .replace('fill="#82B8FF">POLAR', 'fill="#F1F6FF">POLAR')
+const fullName = 'CUG-POLAR (Point-cloud Optimization, Localization, Automation & Recognition)'
 const url = (svg: string) => 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg)
-const logos = { light: url(lightSvg), dark: url(darkSvg) }
+const logos = { light: url(lightArtwork), dark: url(darkArtwork) }
 
 export function Brand({ light }: { light: boolean }) {
   return (
@@ -16,7 +11,7 @@ export function Brand({ light }: { light: boolean }) {
       <img
         className="brandLogo"
         src={light ? logos.light : logos.dark}
-        alt="POLAR"
+        alt="CUG-POLAR"
         aria-label={fullName}
         draggable={false}
       />

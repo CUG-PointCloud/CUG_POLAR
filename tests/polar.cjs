@@ -38,7 +38,7 @@ async function run() {
         .first()
         .evaluate((el) => (el.classList.contains('light') ? 'light' : 'dark'))
       console.log(name, await img.getAttribute('aria-label'), await img.boundingBox())
-      assert.equal(await img.getAttribute('alt'), 'POLAR')
+      assert.equal(await img.getAttribute('alt'), 'CUG-POLAR')
       await p.screenshot({
         path: '.cache/polar-' + name + '.png',
         clip: { x: 0, y: 0, width: 1440, height: 85 },

@@ -31,13 +31,13 @@ function collectNotices() {
 const notices = collectNotices()
 const mark = fs
   .readFileSync('src/assets/polar-frontend-transparent.svg', 'utf8')
-  .replace('0 0 824 280', '0 0 280 280')
-  .replace('width="824"', 'width="280"')
+  .replace(/viewBox="0 0 \d+ 280"/, 'viewBox="0 0 280 280"')
+  .replace(/width="\d+"/, 'width="280"')
   .replace(/<g id="wordmark-polar">[\s\S]*?<\/g>/, '')
   .replace(
     '<g id="polar-mark">',
     `<style>@media(prefers-color-scheme:dark){
-    [fill="#0A2E6E"]{fill:#82B8FF}[fill="#1A56C4"]{fill:#519BFF}
+    [fill="#0A2E6E"]{fill:#DCEBFF}[fill="#1A56C4"]{fill:#38BDF8}[fill="#FF4D1A"]{fill:#FF5A26}[fill="#FF7A2F"]{fill:#FF8A4C}
   }</style><g id="polar-mark">`,
   )
 const favicon = Buffer.from(mark).toString('base64')

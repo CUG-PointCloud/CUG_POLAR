@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 280 280" width="280" height="280">
   <style>@media(prefers-color-scheme:dark){
-    [fill="#0A2E6E"]{fill:#82B8FF}[fill="#1A56C4"]{fill:#519BFF}
+    [fill="#0A2E6E"]{fill:#DCEBFF}[fill="#1A56C4"]{fill:#38BDF8}[fill="#FF4D1A"]{fill:#FF5A26}[fill="#FF7A2F"]{fill:#FF8A4C}
   }</style><g id="polar-mark">
     <path d="M 256.03,177.70 A 122.00,122.00 0 1,1 140.00,18.00 L 140.00,34.83 A 105.17,105.17 0 1,0 240.02,172.50 Z" fill="#0A2E6E"/>
     <path d="M 223.93,145.87 A 84.14,84.14 0 1,1 119.65,58.36 L 122.70,70.61 A 71.52,71.52 0 1,0 211.34,144.99 Z" fill="#1A56C4"/>

@@ -302,7 +302,7 @@ header {
   display: block;
   height: clamp(36px, 3.25cqw, 46px);
   width: auto;
-  max-width: 210px;
+  max-width: 230px;
   object-fit: contain;
   user-select: none;
   flex-shrink: 0;
